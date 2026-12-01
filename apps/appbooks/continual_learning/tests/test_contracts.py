@@ -93,14 +93,21 @@ def test_the_appbook_and_the_notebook_point_at_each_other():
     assert f"{hub}/tree/main/apps/appbooks/continual_learning" in NOTEBOOK.read_text()
 
 
-def test_the_readme_tells_an_agent_how_to_get_it_running():
-    section = README[README.index("## For AI agents") :]
+def test_the_runbook_tells_an_agent_where_everything_is():
+    runbook = (APPBOOK / "AGENTS.md").read_text()
     for needed in (
         "requirements.txt",
-        ".env",
+        ".env.example",
         "run.sh",
         "/api/status",
         "OCI_GENAI_API_KEY",
         "pytest",
     ):
-        assert needed in section, f"the agent instructions do not mention {needed}"
+        assert needed in runbook, f"the runbook does not mention {needed}"
+    named = set(re.findall(r"`((?:apps/appbooks|notebooks)/continual_learning[^`\s]*)`", runbook))
+    made_later = (".env", ".venv/", "appbook.log")  # created by the steps, and ignored by git
+    missing = sorted(p for p in named if not p.endswith(made_later) and not (REPO / p).exists())
+    assert (
+        len(named) > 12 and not missing
+    ), f"the runbook names paths that are not in the repository: {missing}"
+    assert "AGENTS.md" in README and "@AGENTS.md" in (APPBOOK / "CLAUDE.md").read_text()

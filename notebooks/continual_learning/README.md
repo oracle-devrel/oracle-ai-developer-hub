@@ -73,7 +73,18 @@ edition caps memory.
 
 ## For AI agents
 
-You are setting this notebook up for a person. Work in `notebooks/continual_learning`.
+You are setting this notebook up for a person. Work in `notebooks/continual_learning`. To run the live appbook
+instead, follow [`apps/appbooks/continual_learning/AGENTS.md`](../../apps/appbooks/continual_learning/AGENTS.md).
+
+| What                       | Where                                                                                    |
+| -------------------------- | ---------------------------------------------------------------------------------------- |
+| The notebook               | `notebooks/continual_learning/continual_learning_in_token_space.ipynb`                   |
+| Python packages to install | `notebooks/continual_learning/requirements.txt`                                          |
+| Settings template          | `notebooks/continual_learning/.env.example`, copied to `.env` beside it (git-ignored)    |
+| Database helper            | `notebooks/continual_learning/oracle_setup.py`: starts Oracle AI Database Free in Docker |
+| Headless runner            | `notebooks/continual_learning/run_notebook.py`                                           |
+| Diagrams                   | `notebooks/continual_learning/img/`                                                      |
+| OCI Generative AI API key  | from the person: OCI Console, Generative AI, API Keys                                    |
 
 1. **Check the prerequisites.** `python3 --version` must be 3.11 or later, and `docker info` must succeed. If
    Docker is not running, ask the person to start it.

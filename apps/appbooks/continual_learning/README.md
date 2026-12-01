@@ -15,9 +15,10 @@ They are one agent with two switches: every answer is `run_agent(..., use_memory
 scripted or mocked. Each answer is a real run against Oracle AI Database and the model, and every number on
 the page is read back from the run tables.
 
-> **AI agents:** to install this appbook and get it running for someone, go straight to
-> [For AI agents](#for-ai-agents) at the end of this file. It is seven steps, each with a check, and it needs
-> Python 3.11 or later, Docker and an OCI Generative AI key.
+> **Using a coding agent?** Give Codex, Claude Code or another agent this repository and say: _"Read
+> `apps/appbooks/continual_learning/AGENTS.md` and get the appbook running on localhost."_ That file tells it
+> where every resource is, what to install, how to start the server and how to check it. The only thing it
+> will ask you for is your OCI Generative AI API key.
 
 ## What you need
 
@@ -30,8 +31,10 @@ the page is read back from the run tables.
 From the repository root:
 
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r apps/appbooks/continual_learning/requirements.txt
+cd apps/appbooks/continual_learning
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+cd -
 
 cp notebooks/continual_learning/.env.example notebooks/continual_learning/.env
 # put your OCI Generative AI key in notebooks/continual_learning/.env
@@ -39,9 +42,9 @@ cp notebooks/continual_learning/.env.example notebooks/continual_learning/.env
 ./apps/appbooks/continual_learning/run.sh        # http://127.0.0.1:8745   (HOST and PORT override)
 ```
 
-The first start takes a few minutes: it pulls the database image, creates a user called `TOKEN_SPACE` and
-loads a small embedding model into the database. The chip at the top right of the page turns green when the
-database and the model have both answered.
+`run.sh` uses the `.venv` in this folder when it is there. The first start takes a few minutes: it pulls the
+database image, creates a user called `TOKEN_SPACE` and loads a small embedding model into the database. The
+chip at the top right of the page turns green when the database and the model have both answered.
 
 The appbook and the notebook share one `.env`, in the notebook's folder. An `.env` in this folder is read
 first if you want different settings here.
@@ -146,57 +149,19 @@ The appbook keeps its own desk, `appbook-lab-desk`. It never writes to the desk 
 
 ## For AI agents
 
-You are setting this appbook up for a person and getting it running. Work from the repository root, do the
-steps in order, and check each one before the next.
+The runbook for coding agents is [`AGENTS.md`](AGENTS.md) in this folder. It is written to be followed without
+any other context:
 
-1. **Check the prerequisites.** `python3 --version` must be 3.11 or later. `docker info` must succeed. If
-   Docker is not running, ask the person to start it. Do not install Docker yourself.
-2. **Install the packages** into a virtual environment, not the system Python:
+- a map of every resource: the files in this repository, what is downloaded and from where, where each thing
+  ends up, and the addresses the server answers on
+- seven steps, each with a command to run and a check that it worked: the machine, the packages, the
+  settings file, starting the server, waiting until it is ready, one live question, and the handover
+- what to do for each failure it is likely to meet
+- the rules: ask before resetting the desk, do not spend tokens unasked, never print or commit the key
 
-   ```bash
-   python3 -m venv .venv && source .venv/bin/activate
-   pip install -r apps/appbooks/continual_learning/requirements.txt
-   ```
+Codex reads `AGENTS.md` by itself when it works in this folder, and `CLAUDE.md` here imports the same file
+for Claude Code. From the repository root, point the agent at it:
 
-   That file also installs the notebook's requirements (`oracleagentmemory`, `oracledb`, `openai`).
-
-3. **Create the settings file** if it does not exist:
-
-   ```bash
-   cp -n notebooks/continual_learning/.env.example notebooks/continual_learning/.env
-   ```
-
-   `OCI_GENAI_ENDPOINT` and `OCI_GENAI_API_KEY` must have values. Ask the person for the key. Never invent
-   one, never print it, and never commit `.env`.
-
-4. **Start the server** in the background and keep its output:
-
-   ```bash
-   ./apps/appbooks/continual_learning/run.sh > /tmp/continual-learning-appbook.log 2>&1 &
-   ```
-
-5. **Wait until it is ready.** Poll `curl -s http://127.0.0.1:8745/api/status` until it returns
-   `"ready": true`. The first start can take ten minutes, because it pulls the database image and loads the
-   embedding model. If `"error"` is not null, read it and use the table under "When something is missing".
-6. **Check it.** Run `pytest apps/appbooks/continual_learning/tests -q`; every test should pass, and none of
-   them needs the database. Then ask one question through the API and confirm three runs come back:
-
-   ```bash
-   curl -s -X POST http://127.0.0.1:8745/api/arena/ask -H 'Content-Type: application/json' \
-     -d '{"handler": "Marcus Webb", "ask": "Pull up 431940 for me."}'
-   sleep 30 && curl -s http://127.0.0.1:8745/api/arena/numbers | head -c 600
-   ```
-
-7. **Hand over.** Tell the person the appbook is at http://127.0.0.1:8745 and that the walkthrough above
-   starts with "Reset the desk".
-
-Rules while you work:
-
-- `tests/walkthrough.py` and the Reset button empty the appbook's desk. Ask before running either on a desk
-  the person has been using.
-- Every live question costs model tokens. The full walkthrough is about 300,000.
-- Do not run the notebook while the appbook is working: on Database Free the two together can exhaust memory.
-- `backend/core/` mirrors the notebook's cells. If you change one, change the other, or
-  `tests/test_notebook_sync.py` fails.
-- If port 8745 is taken, start with `PORT=8746 ./apps/appbooks/continual_learning/run.sh` and use that port
-  in every URL above.
+```text
+Read apps/appbooks/continual_learning/AGENTS.md and get the appbook running on localhost.
+```

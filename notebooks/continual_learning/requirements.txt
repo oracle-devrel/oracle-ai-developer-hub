@@ -1,0 +1,10 @@
+# Continual learning in token space: the notebook
+oracledb>=3.3
+oracleagentmemory>=26.8
+openai>=1.60
+python-dotenv>=1.0
+pandas>=2.2
+ipykernel>=6.29
+jupyterlab>=4.2
+nbclient>=0.10
+nbformat>=5.10

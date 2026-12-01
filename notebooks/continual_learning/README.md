@@ -10,6 +10,8 @@ recalled into the context window. Everything is stored in Oracle AI Database.
 | **Companion appbook** | [`apps/appbooks/continual_learning`](../../apps/appbooks/continual_learning): the same agent run three ways, live in the browser |
 | **Stack**             | Oracle AI Database 26ai, Oracle Agent Memory, xAI Grok on OCI Generative AI, in-database ONNX embeddings                         |
 
+> **AI agents:** to set this up for someone, see [For AI agents](#for-ai-agents) at the end of this file.
+
 ## What it covers
 
 The agent is Ada, an assistant on the claims desk of an invented insurer, so no model knows the desk's
@@ -68,3 +70,23 @@ and `ORACLE_ADMIN_PASSWORD` if the schema still has to be created.
 
 Run the notebook and the appbook one at a time on Database Free. Each holds its own connections, and the free
 edition caps memory.
+
+## For AI agents
+
+You are setting this notebook up for a person. Work in `notebooks/continual_learning`.
+
+1. **Check the prerequisites.** `python3 --version` must be 3.11 or later, and `docker info` must succeed. If
+   Docker is not running, ask the person to start it.
+2. **Install the packages** into a virtual environment: `python3 -m venv .venv && source .venv/bin/activate`,
+   then `pip install -r requirements.txt`.
+3. **Create the settings file** with `cp -n .env.example .env`. `OCI_GENAI_ENDPOINT` and `OCI_GENAI_API_KEY`
+   need values. Ask the person for the key. Never invent one, never print it, and never commit `.env`.
+4. **Reading needs no run.** The notebook's outputs are saved in the file, so to answer questions about it,
+   read it.
+5. **Ask before a full run.** `python run_notebook.py continual_learning_in_token_space.ipynb` takes about
+   twenty-five minutes and 1.9 million tokens, clears the notebook's desk in the database, and overwrites the
+   saved outputs. Scores move by a task between runs, so the result notes under the tables may no longer
+   match.
+6. **For the live demo**, use the appbook instead: follow "For AI agents" in
+   [`apps/appbooks/continual_learning/README.md`](../../apps/appbooks/continual_learning/README.md). Do not
+   run the notebook while the appbook is working.

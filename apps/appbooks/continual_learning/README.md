@@ -15,6 +15,10 @@ They are one agent with two switches: every answer is `run_agent(..., use_memory
 scripted or mocked. Each answer is a real run against Oracle AI Database and the model, and every number on
 the page is read back from the run tables.
 
+> **AI agents:** to install this appbook and get it running for someone, go straight to
+> [For AI agents](#for-ai-agents) at the end of this file. It is seven steps, each with a check, and it needs
+> Python 3.11 or later, Docker and an OCI Generative AI key.
+
 ## What you need
 
 - Python 3.11 or later

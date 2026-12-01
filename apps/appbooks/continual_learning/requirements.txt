@@ -1,0 +1,9 @@
+# Continual learning in token space: the appbook. The first line is the notebook's own requirements
+# (Oracle Agent Memory, the database driver, the model client).
+-r ../../../notebooks/continual_learning/requirements.txt
+fastapi>=0.115
+uvicorn>=0.30
+sse-starlette>=2.1
+
+# The tests
+pytest>=8.0

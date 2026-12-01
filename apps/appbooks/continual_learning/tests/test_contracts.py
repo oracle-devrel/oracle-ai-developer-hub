@@ -110,4 +110,4 @@ def test_the_runbook_tells_an_agent_where_everything_is():
     assert (
         len(named) > 12 and not missing
     ), f"the runbook names paths that are not in the repository: {missing}"
-    assert "AGENTS.md" in README and "@AGENTS.md" in (APPBOOK / "CLAUDE.md").read_text()
+    assert "AGENTS.md" in README

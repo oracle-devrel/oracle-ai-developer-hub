@@ -159,8 +159,8 @@ any other context:
 - what to do for each failure it is likely to meet
 - the rules: ask before resetting the desk, do not spend tokens unasked, never print or commit the key
 
-Codex reads `AGENTS.md` by itself when it works in this folder, and `CLAUDE.md` here imports the same file
-for Claude Code. From the repository root, point the agent at it:
+Codex reads `AGENTS.md` by itself when it works in this folder. For Claude Code or any other agent, and from the
+repository root, point it at the file:
 
 ```text
 Read apps/appbooks/continual_learning/AGENTS.md and get the appbook running on localhost.

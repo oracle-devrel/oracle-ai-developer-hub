@@ -59,7 +59,7 @@ Related notebooks are grouped into their own folders, each with a dedicated READ
 
 1. Ensure you have Jupyter Notebook or JupyterLab installed
 2. Install required dependencies (each notebook includes installation instructions)
-3. Set up Oracle AI Database (local Docker installation or cloud instance)
+3. Set up Oracle AI Database (local Docker installation or cloud instance). To run a notebook in Google Colab, see [Run the notebooks in Google Colab](../README.md#run-the-notebooks-in-google-colab).
 4. Open the notebook and follow along with the tutorial
 
 ## Prerequisites

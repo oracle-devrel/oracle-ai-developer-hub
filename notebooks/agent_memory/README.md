@@ -68,8 +68,8 @@ If you are new to Oracle AI Agent Memory, the recommended order is:
 
 ## Prerequisites
 
-- An **Oracle AI Database** instance — either local (Docker) or reachable over the network
-- An LLM provider key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or any LiteLLM-supported provider depending on the notebook)
+- An **Oracle AI Database** instance — either local (Docker) or reachable over the network. In Google Colab, use an Autonomous AI Database and Colab Secrets; see [Run the notebooks in Google Colab](../../README.md#run-the-notebooks-in-google-colab).
+- An LLM provider key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or any LiteLLM-supported provider depending on the notebook). The Claude Agent SDK example (02) needs `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`. In the Deep Research Agent (01), `TAVILY_API_KEY` is optional: without it the agent runs without live web search.
 - Python 3.10+ with the `oracleagentmemory` package installed
 
 ## Further Reading

@@ -55,7 +55,7 @@ The notebooks build on each other from a starter app to a full multi-agent syste
 
 ## Prerequisites
 
-- An **Oracle AI Database** instance (23ai / 26ai) — either local (each notebook pins a `gvenzl/oracle-free` Docker image and includes the `docker run` command) or reachable over the network.
+- An **Oracle AI Database** instance (23ai / 26ai) — either local (each notebook pins a `gvenzl/oracle-free` Docker image and includes the `docker run` command) or reachable over the network. In Google Colab, use an Autonomous AI Database and Colab Secrets; see [Run the notebooks in Google Colab](../../README.md#run-the-notebooks-in-google-colab).
 - **Python 3.11+** and Jupyter / JupyterLab (or open any notebook directly in Colab via the badge above).
 - **API keys**, depending on the notebook: an **Anthropic** key for Claude, and/or an **OpenAI** key for `text-embedding-3-small` embeddings. Notebook 01 runs entirely on a local HuggingFace embedding model and needs no API key.
 - Each notebook starts with a **single `pip install`** of the latest packages and lists exactly what it needs.

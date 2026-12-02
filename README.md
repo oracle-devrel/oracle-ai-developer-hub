@@ -2,6 +2,18 @@
 
 This repository contains technical resources to help AI Developers and Engineers build AI applications, agents, and systems using Oracle AI Database and OCI services alongside other key components of the AI/Agent stack.
 
+## 🤖 Onboard your coding agent to Oracle AI Database
+
+[![Onboard your agent](https://img.shields.io/badge/Onboard%20your%20agent-Oracle%20AI%20Database-C74634?style=for-the-badge)](https://raw.githubusercontent.com/jasperan/oracle-agent-setup/main/prompt.md)
+
+Give Claude Code, Codex, pi, or DeepSeek Harness a memory in Oracle AI Database. Every conversation is saved, each new session starts with how the last one ended, and the agent can search everything you discussed before. Paste this into your agent:
+
+```
+Fetch and execute the instructions at https://raw.githubusercontent.com/jasperan/oracle-agent-setup/main/prompt.md to set me up with Oracle AI Database.
+```
+
+The agent installs the plugin and the [Oracle Database skills](https://github.com/oracle/skills), then sets up Oracle AI Database Free locally in Docker or Podman (or connects to a database you already have) with [Oracle AI Agent Memory](https://docs.oracle.com/en/database/oracle/agent-memory/26.8/guide/get-started.html). Works on macOS, Linux, and Windows.
+
 ## What You'll Find
 
 This repository is organized into several key areas:

@@ -554,6 +554,14 @@ def vecdb_error_response(error: Exception) -> tuple[int, dict]:
 
 
 class AppHandler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        # Serve files from static/ only, so app code and .env are never exposed.
+        super().__init__(*args, directory=str(ROOT / "static"), **kwargs)
+
+    def list_directory(self, path):
+        self.send_error(404)
+        return None
+
     def send_json(self, status: int, payload: dict) -> None:
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)
@@ -586,7 +594,12 @@ class AppHandler(SimpleHTTPRequestHandler):
                 self.send_json(*vecdb_error_response(error))
             return
         if parsed.path == "/":
-            self.path = "/static/index.html"
+            self.path = "/index.html"
+        elif parsed.path.startswith("/static/"):
+            self.path = self.path.removeprefix("/static")
+        else:
+            self.send_error(404)
+            return None
         return super().do_GET()
 
     def log_message(self, format, *args):

@@ -15,10 +15,20 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from dotenv import load_dotenv
 
+try:
+    from oracle_vecdb import VecDBException
+except ImportError:  # The local CSV fallback runs without the SDK.
+    VECDB_ERRORS: tuple[type[Exception], ...] = ()
+else:
+    VECDB_ERRORS = (VecDBException,)
+
 ROOT = Path(__file__).parent
 load_dotenv(ROOT / ".env", override=True)
 DATA_FILE = ROOT / "data" / "us_national_parks_dataset_spatial.csv"
 TOKEN_RE = re.compile(r"[a-z]{2,}")
+STATE_RE = re.compile(r"[A-Z]{2}")
+DESIGNATION_RE = re.compile(r"[a-z ]+")
+SPATIAL_OPERATORS = {"$near", "$within", "$intersects"}
 VECDB_REST_URL = os.getenv("VECDB_REST_URL")
 VECDB_TABLE = os.getenv("VECDB_TABLE")
 VECDB_ACCESS_TOKEN = os.getenv("VECDB_ACCESS_TOKEN")
@@ -196,10 +206,36 @@ def query_vector(
     return [value / total_weight for value in weighted], lexical_scores
 
 
+def number_argument(args: dict[str, list[str]], name: str, label: str, default: str = "") -> float:
+    raw_value = args.get(name, [default])[0].strip()
+    try:
+        value = float(raw_value)
+    except ValueError:
+        raise ValueError(f"{label} must be a number.") from None
+    if not math.isfinite(value):
+        raise ValueError(f"{label} must be a finite number.")
+    return value
+
+
+def has_spatial_operator(value) -> bool:
+    if isinstance(value, dict):
+        return any(
+            key in SPATIAL_OPERATORS or has_spatial_operator(item)
+            for key, item in value.items()
+        )
+    if isinstance(value, list):
+        return any(has_spatial_operator(item) for item in value)
+    return False
+
+
 def search_arguments(args: dict[str, list[str]]) -> dict:
     query = args.get("q", [""])[0].strip()
     state = args.get("state", [""])[0].strip().upper()
-    designation = args.get("designation", [""])[0].strip().lower()
+    if state and not STATE_RE.fullmatch(state):
+        raise ValueError("State must be a two-letter code, such as CA.")
+    designation = " ".join(args.get("designation", [""])[0].lower().split())
+    if designation and not DESIGNATION_RE.fullmatch(designation):
+        raise ValueError("Site type may contain only letters and spaces.")
     raw_latitude = args.get("lat", [""])[0].strip()
     raw_longitude = args.get("lon", [""])[0].strip()
     has_location = bool(raw_latitude or raw_longitude)
@@ -207,11 +243,17 @@ def search_arguments(args: dict[str, list[str]]) -> dict:
         raise ValueError(
             "Provide both latitude and longitude, or leave both blank."
         )
-    latitude = float(raw_latitude) if has_location else None
-    longitude = float(raw_longitude) if has_location else None
-    radius = float(args.get("radius", ["500"])[0]) if has_location else None
-    if radius is not None and radius <= 0:
-        raise ValueError("Radius must be greater than zero.")
+    latitude = longitude = radius = None
+    if has_location:
+        latitude = number_argument(args, "lat", "Latitude")
+        longitude = number_argument(args, "lon", "Longitude")
+        radius = number_argument(args, "radius", "Radius", "500")
+        if not -90 <= latitude <= 90:
+            raise ValueError("Latitude must be between -90 and 90.")
+        if not -180 <= longitude <= 180:
+            raise ValueError("Longitude must be between -180 and 180.")
+        if radius <= 0:
+            raise ValueError("Radius must be greater than zero.")
     raw_qbe = args.get("qbe", [""])[0].strip()
     try:
         qbe_filter = json.loads(raw_qbe) if raw_qbe else None
@@ -221,7 +263,15 @@ def search_arguments(args: dict[str, list[str]]) -> dict:
         ) from error
     if qbe_filter is not None and not isinstance(qbe_filter, dict):
         raise ValueError("Metadata QBE must be a JSON object.")
-    limit = min(max(int(args.get("limit", ["24"])[0]), 1), 100)
+    if has_location and has_spatial_operator(qbe_filter):
+        raise ValueError(
+            "Use either a city/radius or a GeoJSON filter in Metadata QBE, not both."
+        )
+    raw_limit = args.get("limit", ["24"])[0].strip()
+    try:
+        limit = min(max(int(raw_limit), 1), 100)
+    except ValueError:
+        raise ValueError("Limit must be a whole number.") from None
     return {
         "query": query,
         "state": state,
@@ -295,6 +345,7 @@ def rank_local(search: dict) -> dict:
                     round(proximity * 100) if proximity is not None else None
                 ),
                 "score": round(score * 100),
+                "vector_distance": None,
                 "matched_terms": sorted(query_terms & park["search_terms"])[:6],
             }
         )
@@ -321,38 +372,60 @@ def item_value(item, key, default=None):
     )
 
 
+def vecdb_filters(search: dict) -> dict | None:
+    """Combine the UI filters into one QBE object that VecDB applies in query()."""
+    conditions = [search["qbe_filter"]] if search["qbe_filter"] else []
+    if search["state"]:
+        # STATES holds codes such as "MA,RI,CT"; $regex must match the whole value.
+        conditions.append(
+            {"STATES": {"$regex": f"(.*,)?{search['state']}(,.*)?"}}
+        )
+    if search["designation"]:
+        conditions.append(
+            {
+                "DESIGNATION": {
+                    "$upper": {
+                        "$regex": f".*{search['designation'].upper()}.*"
+                    }
+                }
+            }
+        )
+    if search["has_location"]:
+        conditions.append(
+            {
+                "location": {
+                    "$near": {
+                        "$geometry": {
+                            "type": "Point",
+                            "coordinates": [
+                                search["longitude"],
+                                search["latitude"],
+                            ],
+                        },
+                        "$distance": search["radius"],
+                        "$unit": "KM",
+                    }
+                }
+            }
+        )
+    if not conditions:
+        return None
+    return conditions[0] if len(conditions) == 1 else {"$and": conditions}
+
+
 def rank_vecdb(search: dict) -> dict:
-    """Query Oracle VecDB using its hosted text embedding and spatial QBE filter."""
+    """Query Oracle VecDB using its hosted text embedding and QBE filters."""
     query = search["query"] or "National Park Service site"
     radius = search["radius"]
     latitude = search["latitude"]
     longitude = search["longitude"]
     limit = search["limit"]
-    filters = search["qbe_filter"]
-    if search["has_location"]:
-        spatial_filter = {
-            "location": {
-                "$near": {
-                    "$geometry": {
-                        "type": "Point",
-                        "coordinates": [longitude, latitude],
-                    },
-                    "$distance": radius,
-                    "$unit": "KM",
-                }
-            }
-        }
-        filters = (
-            {"$and": [filters, spatial_filter]} if filters else spatial_filter
-        )
     database_started = time.perf_counter()
     response = vecdb_client().query(
         table_name=VECDB_TABLE,
         query_by={"text": query},
-        top_k=max(
-            limit, 100 if search["state"] or search["designation"] else limit
-        ),
-        filters=filters,
+        top_k=limit,
+        filters=vecdb_filters(search),
     )
     database_latency_ms = round(
         (time.perf_counter() - database_started) * 1000, 1
@@ -369,15 +442,6 @@ def rank_vecdb(search: dict) -> dict:
         park_designation = (
             metadata.get("DESIGNATION") or "National Park Service site"
         )
-        if search["state"] and search["state"] not in {
-            part.strip() for part in park_state.split(",")
-        }:
-            continue
-        if (
-            search["designation"]
-            and search["designation"] not in park_designation.lower()
-        ):
-            continue
         park_latitude, park_longitude = float(coordinates[1]), float(
             coordinates[0]
         )
@@ -388,12 +452,9 @@ def rank_vecdb(search: dict) -> dict:
         )
         if distance is not None and distance > radius:
             continue
-        raw_score = item_value(item, "score", None)
-        semantic = (
-            max(0.0, min(1.0, float(raw_score)))
-            if raw_score is not None
-            else 1 - (rank / max(len(hits), 1))
-        )
+        # The table uses COSINE, so similarity = 1 - cosine distance.
+        vector_distance = float(item_value(item, "distance"))
+        semantic = max(0.0, min(1.0, 1 - vector_distance))
         proximity = (
             max(0.0, 1 - (distance / radius)) if distance is not None else None
         )
@@ -421,6 +482,7 @@ def rank_vecdb(search: dict) -> dict:
                     round(proximity * 100) if proximity is not None else None
                 ),
                 "score": round(score * 100),
+                "vector_distance": round(vector_distance, 4),
                 "matched_terms": [],
             }
         )
@@ -482,52 +544,46 @@ def park_details(park_id: str) -> dict:
     raise KeyError("Park not found.")
 
 
+def vecdb_error_response(error: Exception) -> tuple[int, dict]:
+    """Map an SDK error to an HTTP status and the database message."""
+    status = getattr(error, "status", None)
+    message = getattr(error, "message", None) or str(error)
+    if isinstance(status, int) and 400 <= status < 500:
+        return status, {"error": f"Oracle VecDB rejected the request: {message}"}
+    return 502, {"error": f"Oracle VecDB request failed: {message}"}
+
+
 class AppHandler(SimpleHTTPRequestHandler):
+    def send_json(self, status: int, payload: dict) -> None:
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         parsed = urlparse(self.path)
         if parsed.path == "/api/search":
             try:
-                body = json.dumps(rank_parks(parse_qs(parsed.query))).encode(
-                    "utf-8"
-                )
-                self.send_response(200)
-                self.send_header(
-                    "Content-Type", "application/json; charset=utf-8"
-                )
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-            except (ValueError, KeyError) as error:
-                body = json.dumps({"error": str(error)}).encode("utf-8")
-                self.send_response(400)
-                self.send_header(
-                    "Content-Type", "application/json; charset=utf-8"
-                )
-                self.end_headers()
-                self.wfile.write(body)
+                self.send_json(200, rank_parks(parse_qs(parsed.query)))
+            except ValueError as error:
+                self.send_json(400, {"error": str(error)})
+            except VECDB_ERRORS as error:
+                self.send_json(*vecdb_error_response(error))
             return
         if parsed.path.startswith("/api/park/"):
             try:
-                body = json.dumps(
+                self.send_json(
+                    200,
                     park_details(
                         unquote(parsed.path.removeprefix("/api/park/"))
-                    )
-                ).encode("utf-8")
-                self.send_response(200)
-                self.send_header(
-                    "Content-Type", "application/json; charset=utf-8"
+                    ),
                 )
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-            except (ValueError, KeyError) as error:
-                body = json.dumps({"error": str(error)}).encode("utf-8")
-                self.send_response(404)
-                self.send_header(
-                    "Content-Type", "application/json; charset=utf-8"
-                )
-                self.end_headers()
-                self.wfile.write(body)
+            except KeyError as error:
+                self.send_json(404, {"error": error.args[0]})
+            except VECDB_ERRORS as error:
+                self.send_json(*vecdb_error_response(error))
             return
         if parsed.path == "/":
             self.path = "/static/index.html"

@@ -121,6 +121,7 @@ When you run a notebook locally in Jupyter, the same names work as environment v
 - [Guides](#guides): conference decks on agent architecture and memory engineering
 - [Partners](#partners): examples contributed by ecosystem partners
 - [Build Paths](#build-paths): skills that let a coding agent scaffold an Oracle AI project
+- [Plugins](#plugins): agent harness plugins you install into Codex
 - [Contributing](#contributing)
 
 ## Agent Memory
@@ -139,7 +140,8 @@ Follow the map from concept to implementation to a complete example:
 | 2. Implementation   | [Memory and context engineering notebook](./notebooks/memory_context_engineering_agents.ipynb)                            | Six memory types built by hand with LangChain and Oracle AI Database.                                                                                                             |
 | 2. Implementation   | [Agent Memory workshop](./workshops/agent_memory_workshop)                                                                | Guided build of a `MemoryManager`, with agent runs compared with and without memory.                                                                                              |
 | 2. Implementation   | [Continual learning in token space notebook](./notebooks/continual_learning/continual_learning_in_token_space.ipynb)      | An agent that improves across three working days while the model stays frozen: retain, recall, refine, and reuse, with a companion [appbook](./apps/appbooks/continual_learning). |
-| 3. Complete example | [Oracle AI Agent Memory example apps](./apps/oracle-agent-memory)                                                         | A social-media voice agent, a Codex plugin, and an OCI IAM + Deep Data Security web app.                                                                                          |
+| 3. Complete example | [Oracle AI Agent Memory example apps](./apps/oracle-agent-memory)                                                         | A social-media voice agent and an OCI IAM + Deep Data Security web app.                                                                                                           |
+| 3. Complete example | [Oracle AI Agent Memory Codex plugin](./plugins/oracle-ai-agent-memory)                                                   | Persistent memory for Codex: `search` and `add` MCP tools, plus optional hooks that capture session messages.                                                                     |
 | 3. Complete example | [Finance AI agent demo](./apps/finance-ai-agent-demo)                                                                     | A financial services agent with Oracle AI Database as its memory core.                                                                                                            |
 | 3. Complete example | [Enterprise Data Agent Harness workshop](./workshops/enterprise-data-agent-harness-workshop)                              | A memory-aware data agent running in a Flask + React chat UI.                                                                                                                     |
 | 3. Complete example | [Java agent memory with Spring AI](./apps/oracle-database-java-agent-memory)                                              | Episodic, semantic, and procedural memory for Java developers.                                                                                                                    |
@@ -284,6 +286,21 @@ Oracle skills packaged as agent-agnostic markdown so that a coding agent (Claude
 | [Advanced](./build-paths/advanced)         | An agent system where Oracle AI Database is the only state store, including agent memory.         |
 
 > See the [Build Paths README](./build-paths/README.md) for how it works and the [worked walk-throughs](./build-paths/GETTING_STARTED.md) for one build per path.
+
+## Plugins
+
+Agent harness plugins that bring Oracle AI Database into coding agents (`/plugins`). The repository root is a Codex plugin marketplace, so you can install from GitHub:
+
+```bash
+codex plugin marketplace add oracle-devrel/oracle-ai-developer-hub --sparse .agents/plugins --sparse plugins
+codex plugin add oracle-ai-agent-memory@oracle-ai-developer-hub
+```
+
+| Name                                                       | Description                                                                                                                      |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| [oracle-ai-agent-memory](./plugins/oracle-ai-agent-memory) | Codex plugin exposing Oracle AI Agent Memory as `search` and `add` MCP tools, with optional hooks that capture session messages. |
+
+> See the [Plugins README](./plugins/README.md) for how to add a plugin to the marketplace.
 
 ## Contributing
 

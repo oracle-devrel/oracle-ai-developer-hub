@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Three agents, one desk</title>
+  <meta name="description" content="The same agent run three ways at one claims desk: no memory, agent memory, and memory with continual learning in token space. Live, on Oracle AI Database." />
+  <link rel="icon" href="data:," />
+  <script>(function(){try{var t=localStorage.getItem("adv-theme")||(window.matchMedia("(prefers-color-scheme: light)").matches?"light":"dark");document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Instrument+Serif&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body class="arena">
+  <header class="bar">
+    <div class="title"><span class="eyebrow">Continual learning in token space</span><h1>Three agents, one desk</h1></div>
+    <div class="clock" id="clock" aria-label="The desk's calendar"></div>
+    <div class="bar-right">
+      <div class="status-chip" id="status"><i class="status-dot"></i><span>Starting</span></div>
+      <a class="secondary small" href="https://github.com/oracle-devrel/oracle-ai-developer-hub/blob/main/notebooks/continual_learning/continual_learning_in_token_space.ipynb" target="_blank" rel="noopener">The notebook</a>
+      <button class="secondary small" id="theme" aria-label="Switch between light and dark">Light / dark</button>
+    </div>
+  </header>
+  <main>
+    <section class="job" id="job" hidden></section>
+    <section class="ask" id="ask" aria-label="Ask all three agents"></section>
+    <section class="columns" id="columns" aria-label="The three agents"></section>
+    <section class="below">
+      <nav class="tabs" id="tabs" aria-label="Views"></nav>
+      <div id="view"></div>
+    </section>
+  </main>
+  <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+  <script src="/arena.js"></script>
+</body>
+</html>

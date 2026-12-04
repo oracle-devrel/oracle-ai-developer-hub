@@ -21,10 +21,21 @@ that URL with the service endpoint.
 
 ### Install the plugin
 
-Add the local plugin marketplace:
+Add the Oracle AI Developer Hub marketplace from GitHub, then install the
+plugin. The sparse paths keep Codex from cloning the rest of the repository:
 
 ```bash
-codex plugin marketplace add path/to/codex_plugin
+codex plugin marketplace add oracle-devrel/oracle-ai-developer-hub \
+  --sparse .agents/plugins --sparse plugins
+codex plugin add oracle-ai-agent-memory@oracle-ai-developer-hub
+```
+
+To install from a local copy instead (a clone of this directory or the
+extracted [ZIP](../../apps/oracle-agent-memory/_downloads/codex-plugin.zip?raw=1)),
+add the directory as a local marketplace:
+
+```bash
+codex plugin marketplace add path/to/oracle-ai-agent-memory
 ```
 
 Or add it directly to `~/.codex/config.toml`:
@@ -32,7 +43,7 @@ Or add it directly to `~/.codex/config.toml`:
 ```
 [marketplaces.codex-oam]
 source_type = "local"
-source = "path/to/codex_plugin"
+source = "path/to/oracle-ai-agent-memory"
 ```
 
 Then add the plugin:
@@ -40,6 +51,9 @@ Then add the plugin:
 ```bash
 codex plugin add oracle-ai-agent-memory@codex-oam
 ```
+
+The commands below use the GitHub marketplace ID; replace
+`@oracle-ai-developer-hub` with `@codex-oam` for a local install.
 
 The automatic message-capture hooks use the third-party `requests` package.
 Before launching Codex, make sure the `python` executable in the environment
@@ -81,13 +95,13 @@ Run `/mcp` to verify that the Memory MCP server is available:
 To remove the plugin:
 
 ```bash
-codex plugin remove oracle-ai-agent-memory@codex-oam
+codex plugin remove oracle-ai-agent-memory@oracle-ai-developer-hub
 ```
 
 To disable it without removing it, add this to `~/.codex/config.toml`:
 
 ```
-[plugins."oracle-ai-agent-memory@codex-oam"]
+[plugins."oracle-ai-agent-memory@oracle-ai-developer-hub"]
 enabled = false
 ```
 
@@ -95,7 +109,7 @@ enabled = false
 
 This section is for the operator running the Memory MCP server and issuing
 tokens. The example server is intentionally restricted to a loopback address.
-Run the commands below from the extracted or source `codex_plugin` directory.
+Run the commands below from this directory or the extracted ZIP.
 
 Install the reference server dependencies in its Python environment:
 

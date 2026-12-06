@@ -1,10 +1,9 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { SearchBar } from './components/SearchBar';
 import { FilterSidebar } from './components/FilterSidebar';
 import { ProductGrid } from './components/ProductGrid';
 import { ProductManager } from './components/ProductManager';
-import { RecommendationCarousel } from './components/RecommendationCarousel';
-import { getPriceRange, Product } from './data/sampleProducts';
+import { Product } from './data/sampleProducts';
 import axios from 'axios';
 import { RecommendedProduct } from './data/userProfile';
 
@@ -15,17 +14,19 @@ function App() {
   const [isFilterOpen, setIsFilterOpen] = useState(true);
   const [activeTab] = useState<'search' | 'manage'>('search');
   const [isLoading, setIsLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const requestId = useRef(0);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [displayProducts, setDisplayProducts] = useState<Product[]>([]);
   const [imageSearchFile, setImageSearchFile] = useState<File | null>(null);
   const [searchMode, setSearchMode] = useState<'text' | 'image'>('text');
   const [availableCategories, setAvailableCategories] = useState<string[]>([]);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
-  const fullPriceRange = getPriceRange();
+  const fullPriceRange = { min: 0, max: 10000 };
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [priceRange, setPriceRange] = useState({ min: 0, max: 1000 });
-  const [priceRangeDraft, setPriceRangeDraft] = useState({ min: '0', max: '1000' });
+  const [priceRange, setPriceRange] = useState({ min: 0, max: 10000 });
+  const [priceRangeDraft, setPriceRangeDraft] = useState({ min: '0', max: '10000' });
   const [topK, setTopK] = useState(20);
 
   useEffect(() => {
@@ -39,7 +40,7 @@ function App() {
   }, [priceRange.min, priceRange.max]);
 
   const categoryQueryParam = useMemo(
-    () => (selectedCategories.length > 0 ? selectedCategories.join(',') : undefined),
+    () => (selectedCategories.length > 0 ? JSON.stringify(selectedCategories) : undefined),
     [selectedCategories]
   );
 
@@ -57,12 +58,14 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (imageSearchFile) {
+    if (selectedProduct) {
+      void handleProductSelect(selectedProduct);
+    } else if (searchMode === 'image' && imageSearchFile) {
       void handleImageSearch(imageSearchFile);
-    } else {
+    } else if (searchMode === 'text') {
       void handleTextSearch(searchQuery);
     }
-  }, [priceRange, topK, categoryQueryParam]);
+  }, [priceRange, topK, categoryQueryParam, searchMode]);
 
   const handlePriceDraftChange = (field: 'min' | 'max', value: string) => {
     if (!/^\d*(?:\.\d{0,2})?$/.test(value)) {
@@ -116,7 +119,7 @@ function App() {
     const selected: Product = {
       ...product,
       id: product.id,
-      category: formatCategory(product.category),
+      category: product.category,
       title: product.title,
       description: product.description,
       image: product.image,
@@ -131,11 +134,16 @@ function App() {
       image: selected.image,
       price: selected.price,
       category: selected.category,
-      top_k: 20,
-      min_price: 0,
-      max_price: 10000,
+      id: selected.id,
+      categories: categoryQueryParam ?? '',
+      top_k: topK,
+      min_price: priceRange.min,
+      max_price: priceRange.max,
     };
 
+    const currentRequest = ++requestId.current;
+    setIsLoading(true);
+    setSearchError(null);
     try {
       const response = await fetch(`${API_BASE_URL}/vector-search`, {
         method: 'POST',
@@ -145,17 +153,26 @@ function App() {
         body: JSON.stringify(payload),
       });
 
+      if (!response.ok) throw new Error('Search failed');
       const data = await response.json();
-      setDisplayProducts(data);
+      if (currentRequest === requestId.current) setDisplayProducts(data);
     } catch (error) {
       console.error('Error performing vector search:', error);
+      if (currentRequest === requestId.current) {
+        setDisplayProducts([]);
+        setSearchError('Could not load recommendations. Check the backend connection and try again.');
+      }
+    } finally {
+      if (currentRequest === requestId.current) setIsLoading(false);
     }
   };
 
   const handleTextSearch = async (query: string) => {
+    const currentRequest = ++requestId.current;
     setSearchQuery(query);
     setImageSearchFile(null);
     setIsLoading(true);
+    setSearchError(null);
     setSelectedProduct(null);
 
     try {
@@ -169,7 +186,7 @@ function App() {
             categories: categoryQueryParam,
           },
         });
-        setDisplayProducts(response.data);
+        if (currentRequest === requestId.current) setDisplayProducts(response.data);
       } else {
         const response = await axios.get(`${API_BASE_URL}/products`, {
           params: {
@@ -179,20 +196,24 @@ function App() {
             categories: categoryQueryParam,
           },
         });
-        setDisplayProducts(response.data);
+        if (currentRequest === requestId.current) setDisplayProducts(response.data);
       }
     } catch (error) {
       console.error('Text search failed:', error);
-      setDisplayProducts([]);
+      if (currentRequest === requestId.current) {
+        setDisplayProducts([]);
+        setSearchError('Could not load products. Check the backend connection and try again.');
+      }
     } finally {
-      setIsLoading(false);
+      if (currentRequest === requestId.current) setIsLoading(false);
     }
   };
 
   const handleImageSearch = async (file: File) => {
+    const currentRequest = ++requestId.current;
     setImageSearchFile(file);
-    setSearchQuery(`Image search: ${file.name}`);
     setIsLoading(true);
+    setSearchError(null);
     setSelectedProduct(null);
 
     try {
@@ -209,12 +230,15 @@ function App() {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
 
-      setDisplayProducts(response.data);
+      if (currentRequest === requestId.current) setDisplayProducts(response.data);
     } catch (error) {
       console.error('Image search failed:', error);
-      setDisplayProducts([]);
+      if (currentRequest === requestId.current) {
+        setDisplayProducts([]);
+        setSearchError('Could not search this image. Check the backend connection and try again.');
+      }
     } finally {
-      setIsLoading(false);
+      if (currentRequest === requestId.current) setIsLoading(false);
     }
   };
 
@@ -228,6 +252,17 @@ function App() {
 
   const handleClearCategories = () => {
     setSelectedCategories([]);
+  };
+
+  const handleModeChange = (mode: 'text' | 'image') => {
+    if (mode === searchMode) return;
+    requestId.current += 1;
+    setSearchMode(mode);
+    setSelectedProduct(null);
+    setImageSearchFile(null);
+    setDisplayProducts([]);
+    setSearchError(null);
+    setIsLoading(false);
   };
 
   return (
@@ -259,14 +294,15 @@ function App() {
               onImageSearch={handleImageSearch}
               searchQuery={searchQuery}
               searchMode={searchMode}
-              onSearchModeChange={setSearchMode}
+              onSearchModeChange={handleModeChange}
+              imageFile={imageSearchFile}
               viewMode={viewMode}
               onViewModeChange={setViewMode}
             />
 
-            <div className="flex gap-6">
+            <div className="flex flex-col lg:flex-row gap-6">
               {isFilterOpen && (
-                <aside className="w-64">
+                <aside className="w-full lg:w-64 lg:shrink-0">
                   <FilterSidebar
                     priceRange={fullPriceRange}
                     selectedPriceRange={priceRange}
@@ -286,18 +322,15 @@ function App() {
                 </aside>
               )}
 
-              <main className="flex-1">
-                {!selectedProduct && (
-                  <RecommendationCarousel onProductSelect={handleProductSelect} />
-                )}
+              <main className="min-w-0 flex-1">
                 {selectedProduct && (
-                  <div className="mt-6 mb-6 p-6 bg-white border rounded-lg flex items-start gap-6">
+                  <div className="mt-6 mb-6 p-6 bg-white border rounded-lg flex flex-col sm:flex-row items-start gap-6">
                     <div className="flex-1">
                       <h2 className="text-xl font-semibold mb-2">Selected Product</h2>
                       <p className="mb-1"><strong>Title:</strong> {selectedProduct.title}</p>
                       <p className="mb-1"><strong>Description:</strong> {selectedProduct.description}</p>
                       <p className="mb-1"><strong>Price:</strong> ${selectedProduct.price}</p>
-                      <p className="mb-1"><strong>Category:</strong> {selectedProduct.category}</p>
+                      <p className="mb-1"><strong>Category:</strong> {formatCategory(selectedProduct.category)}</p>
                     </div>
 
                     {selectedProduct.image && (
@@ -311,11 +344,17 @@ function App() {
                     )}
                   </div>
                 )}
-                <ProductGrid
+                {isLoading ? (
+                  <p className="py-8 text-gray-600" role="status">Searching products...</p>
+                ) : searchError ? (
+                  <p className="py-8 text-red-700" role="alert">{searchError}</p>
+                ) : searchMode === 'image' && !imageSearchFile && !selectedProduct ? (
+                  null
+                ) : <ProductGrid
                   products={displayProducts}
                   viewMode={viewMode}
                   onProductSelect={handleProductSelect}
-                />
+                />}
               </main>
             </div>
           </>

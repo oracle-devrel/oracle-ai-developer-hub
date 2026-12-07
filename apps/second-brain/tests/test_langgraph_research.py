@@ -24,7 +24,7 @@ class RetrievalAndConversationTests(TestCase):
         assert "VECTOR_DISTANCE(content_embedding, :qvec" in sql
         assert "NVL(p.visibility, 'content') <> 'content'" in sql
         assert len(cursor.execute.call_args.kwargs["qvec"]) == 384
-        content.get_wiki_page(conn, "stale wiki", content_only_sources=True)
+        content.get_wiki_page(conn, "stale wiki")
         assert "NOT EXISTS" in cursor.execute.call_args.args[0]
         with self.assertRaises(ValueError):
             content.search_content(conn, "question", query_vector=[0.1])

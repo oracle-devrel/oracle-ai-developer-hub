@@ -140,9 +140,7 @@ def test_related_posts_visibility_and_shape():
 
 
 def test_graph_data_visibility():
-    """The graph payload must not leak private items through citation edges: a business post
-    cited by a wiki page appears in neither nodes nor links. Seeded in a transaction and
-    rolled back — nothing persists."""
+    """A compiled wiki page is withheld everywhere after a source becomes private."""
     c = db.connect()
     token = "zqxgraphprobe"
     cur = c.cursor()
@@ -152,28 +150,34 @@ def test_graph_data_visibility():
                 "insert (platform_id, display_name) values ('test','Test')")
     try:
         pg = cur.var(int)
-        cur.execute("insert into wiki_pages (topic, body) values (:t, 'probe body') "
-                    "returning page_id into :outid", t=f"{token} topic", outid=pg)
+        topic = f"{token} topic"
+        cur.execute("insert into wiki_pages (topic, body, embedding) values (:t, :t, "
+                    "vector_embedding(MINILM using :t as data)) returning page_id into :outid",
+                    t=topic, outid=pg)
         page_id = int(pg.getvalue()[0])
         ids = {}
-        for name, vis in [("pub", "content"), ("priv", "business")]:
+        for name in ("pub", "priv"):
             out = cur.var(int)
             cur.execute("insert into posts (platform_id, kind, title, caption, visibility) "
-                        "values ('test','note', :t, 'probe', :v) returning post_id into :outid",
-                        t=f"{token} {name}", v=vis, outid=out)
+                        "values ('test','note', :t, 'probe', 'content') returning post_id into :outid",
+                        t=f"{token} {name}", outid=out)
             ids[name] = int(out.getvalue()[0])
             cur.execute("insert into page_sources (page_id, post_id) values (:pg, :po)",
                         pg=page_id, po=ids[name])
-        g = content.graph_data(c)
-        node_ids = {n["id"] for n in g["nodes"]}
-        link_ends = {(l["source"], l["target"]) for l in g["links"]}
-        assert f"wiki:{token} topic" in node_ids, "seeded topic missing from graph"
-        assert f"item:{ids['pub']}" in node_ids, "cited content post missing from graph"
-        assert f"item:{ids['priv']}" not in node_ids, "PRIVACY LEAK: business post is a node"
-        assert (f"wiki:{token} topic", f"item:{ids['priv']}") not in link_ends, \
-            "PRIVACY LEAK: business post reachable via citation edge"
-        assert (f"wiki:{token} topic", f"item:{ids['pub']}") in link_ends, \
-            "citation edge to content post missing"
+        wiki_id = f"wiki:{topic}"
+        assert any(node["id"] == wiki_id for node in content.graph_data(c)["nodes"])
+        assert content.get_wiki_page(c, topic)
+        assert any(row["title"] == topic for row in content.search_hybrid(c, topic))
+        cur.execute("UPDATE posts SET visibility = 'business' WHERE post_id = :p", p=ids["priv"])
+
+        graph = content.graph_data(c)
+        assert all(node["id"] not in {wiki_id, f"item:{ids['priv']}"} for node in graph["nodes"])
+        assert all(link["source"] != wiki_id and link["target"] != wiki_id
+                   for link in graph["links"])
+        assert topic not in content.list_topics(c)
+        assert content.get_wiki_page(c, topic) is None
+        assert content.related_topics(c, topic) == []
+        assert all(row["title"] != topic for row in content.search_hybrid(c, topic))
     finally:
         c.rollback()
         c.close()
@@ -202,6 +206,11 @@ def test_related_topics_visibility():
                         "vector_embedding(MINILM using :e as data)) returning post_id into :outid",
                         t=f"{token} {name}", v=vis, e=f"{token} shared subject", outid=out)
             ids[name] = int(out.getvalue()[0])
+        cur.execute(
+            "INSERT INTO page_sources (page_id, post_id) "
+            "SELECT page_id, :p FROM wiki_pages WHERE topic = :t",
+            p=ids["pub"], t=f"{token} topic",
+        )
         got = content.related_topics(c, f"{token} topic", k=10)
         got_ids = {r["post_id"] for r in got}
         assert ids["pub"] in got_ids, "content post not found as a topic neighbor"
@@ -213,11 +222,14 @@ def test_related_topics_visibility():
 
 def test_get_wiki_page():
     c = db.connect()
-    _skip_if_empty(c, "wiki_pages", "compile the wiki first (Lab 5 / Step 5), then re-run")
-    topic = content.list_topics(c)[0]
-    p = content.get_wiki_page(c, topic)
-    assert p and p["body"] and isinstance(p["citations"], list), "wiki page incomplete"
-    c.close()
+    try:
+        topics = content.list_topics(c)
+        if not topics:
+            raise unittest.SkipTest("compile a wiki page using visible content first (Lab 5)")
+        page = content.get_wiki_page(c, topics[0])
+        assert page and page["body"] and isinstance(page["citations"], list), "wiki page incomplete"
+    finally:
+        c.close()
 
 
 def test_get_post():
@@ -425,12 +437,12 @@ def test_memory_backend_resolver():
     assert _resolve_backend("OAMP", "anthropic") == "oamp"       # case-insensitive
 
 
-def test_shipped_env_guard_hook():
-    """The checked-in .claude/settings.json hook must block *.env edits and allow
-    everything else — including .env.example, which is where agents SHOULD write."""
+def test_documented_env_guard_hook():
+    """Check that the opt-in hook shown in AGENTS.md blocks edits to secret files."""
     import json as _json
     import subprocess
-    cfg = _json.loads((ROOT / ".claude" / "settings.json").read_text())
+    example = (ROOT / "AGENTS.md").read_text().split("```json", 1)[1].split("```", 1)[0]
+    cfg = _json.loads(example)
     cmd = cfg["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
     for path, want in [("oracle/.env", 2), ("/anywhere/.env", 2),
                        ("oracle/.env.example", 0), ("scripts/sync.py", 0)]:
@@ -531,8 +543,6 @@ def test_set_hwm_survives_missing_seed_row():
         # Match the production write paths: disable parallel DML before any DML so the
         # small-table MERGE in _set_hwm doesn't self-deadlock on the Autonomous DB.
         cur.execute("alter session disable parallel dml")
-        cur.execute("SELECT last_max_post_id FROM wiki_meta WHERE id = 1")
-        before = (cur.fetchone() or [0])[0]
         cur.execute("DELETE FROM wiki_meta")
         wiki._set_hwm(cur, 12345)
         cur.execute("SELECT last_max_post_id FROM wiki_meta WHERE id = 1")
@@ -566,7 +576,6 @@ def test_note_chunks_paragraphs():
 def test_mcp_public_layout_is_generic():
     """The PUBLIC server must expose exactly the teaching tools — no private workflow tools.
     (Private deploys layer server_ext in; this pins the boundary for forks and wrong builds.)"""
-    import asyncio
     import subprocess
     import sys as _sys
     code = (
@@ -641,6 +650,9 @@ def test_webui_api_routes_live():
     with TestClient(mcp_http.app) as client:
         assert client.get("/health").status_code == 200           # probe stays open
         assert client.get("/").status_code == 200                 # static shell, no auth
+        bundle = client.get("/assets/vendor/force-graph.min.js")
+        assert bundle.status_code == 200
+        assert bundle.text.startswith("// Version 1.49.5 force-graph")
         assert client.get("/api/graph").status_code == 401        # gated without token
         # security headers are structural: on the shell AND on api responses, 200 or 401 alike
         for resp in (client.get("/"), client.get("/api/graph")):
@@ -774,7 +786,6 @@ def test_gdrive_routing_skips_media():
 
 
 def test_obsidian_extract_epub():
-    import io
     import zipfile
     sys.path.insert(0, str(ROOT / "scripts"))
     from obsidian import extract_epub

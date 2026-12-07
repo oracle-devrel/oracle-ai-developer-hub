@@ -1,7 +1,10 @@
 # Third-party materials
 
-Everything in this repository is original work by the author, **except** the vendored font
-files listed below. All four are licensed under the **SIL Open Font License, Version 1.1**
+The browser graph uses the unmodified Force Graph 1.49.5 bundle. Its MIT license and
+the notices for its bundled dependencies are in
+[force-graph-LICENSES.txt](web/assets/vendor/force-graph-LICENSES.txt).
+
+The following files are vendored fonts. All four are licensed under the **SIL Open Font License, Version 1.1**
 (full text at the bottom of this file), which permits bundling and redistribution with
 software provided this license accompanies them.
 

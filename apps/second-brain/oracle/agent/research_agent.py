@@ -251,7 +251,7 @@ def _run_tool(conn, name, inp, *, embedder=None):
         if name == "get_post":
             return get_post(conn, int(inp["post_id"]))
         if name == "get_wiki_page":
-            return get_wiki_page(conn, inp["topic"], content_only_sources=embedder is not None)
+            return get_wiki_page(conn, inp["topic"])
         return {"error": f"unknown tool {name}"}
     except Exception as e:
         # malformed model input (e.g. post_id null) becomes an error RESULT the model

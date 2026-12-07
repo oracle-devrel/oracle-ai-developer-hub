@@ -32,13 +32,11 @@ def search_content(conn, query, k=5, *, query_vector=None):
     if query_vector is None:
         embedding = f"VECTOR_EMBEDDING({EMBED_MODEL} USING :q AS DATA)"
         bindings = {"q": query}
-        wiki_filter = ""
     else:
         if len(query_vector) != 384 or not all(isfinite(x) for x in query_vector):
             raise ValueError("MINILM must return a finite 384-dimensional query embedding")
         embedding = ":qvec"
         bindings = {"qvec": array("f", query_vector)}
-        wiki_filter = f"AND {_WIKI_CONTENT_ONLY}"
     with conn.cursor() as cur:
         cur.execute(
             f"""
@@ -59,7 +57,7 @@ def search_content(conn, query, k=5, *, query_vector=None):
                      SUBSTR(body, 1, 400) AS snippet, NULL AS url, NULL AS series, 'wiki' AS lvl,
                      VECTOR_DISTANCE(w.embedding, {embedding}, COSINE) AS dist
               FROM   wiki_pages w
-              WHERE  w.embedding IS NOT NULL {wiki_filter}
+              WHERE  w.embedding IS NOT NULL AND {_WIKI_CONTENT_ONLY}
             )
             ORDER BY dist
             FETCH FIRST {int(k)} ROWS ONLY
@@ -196,20 +194,19 @@ def search_hybrid(conn, query, k=8, C=60, *, query_vector=None):
     return out
 
 
-def get_wiki_page(conn, topic, *, content_only_sources=False):
+def get_wiki_page(conn, topic):
     """Full compiled wiki page for a topic, with its citations back to your content.
     Reads the JSON Relational Duality view — ONE query returns the page as a single JSON
     document with the citations already nested (wiki_pages + page_sources + posts, no manual
     joins; the Duality view does the assembly).
     Returns {topic, body, citations:[{post_id,title,platform,url}]} or None."""
     import json as _json
-    wiki_filter = (
-        f"AND EXISTS (SELECT 1 FROM wiki_pages w WHERE w.topic = :t AND {_WIKI_CONTENT_ONLY})"
-        if content_only_sources else ""
-    )
     with conn.cursor() as cur:
-        cur.execute(f"SELECT data FROM wiki_page_dv WHERE JSON_VALUE(data, '$.topic') = :t {wiki_filter}",
-                    t=topic)
+        cur.execute(
+            f"SELECT data FROM wiki_page_dv WHERE JSON_VALUE(data, '$.topic') = :t "
+            f"AND EXISTS (SELECT 1 FROM wiki_pages w WHERE w.topic = :t AND {_WIKI_CONTENT_ONLY})",
+            t=topic,
+        )
         row = cur.fetchone()
         if not row:
             return None
@@ -234,9 +231,9 @@ def get_wiki_page(conn, topic, *, content_only_sources=False):
 
 
 def list_topics(conn):
-    """The compiled wiki topics (titles only)."""
+    """Titles of compiled wiki pages whose sources are still visible."""
     with conn.cursor() as cur:
-        cur.execute("SELECT topic FROM wiki_pages ORDER BY topic")
+        cur.execute(f"SELECT topic FROM wiki_pages w WHERE {_WIKI_CONTENT_ONLY} ORDER BY topic")
         return [r[0] for r in cur.fetchall()]
 
 
@@ -325,11 +322,11 @@ def related_topics(conn, topic, k=8):
     rule as everywhere: only content-scope posts can surface."""
     with conn.cursor() as cur:
         cur.execute(
-            """
+            f"""
             SELECT p.post_id, p.platform_id, p.kind, p.title, p.url, p.series,
                    VECTOR_DISTANCE(p.content_embedding, w.embedding, COSINE) AS dist
             FROM   wiki_pages w, posts p
-            WHERE  w.topic = :t AND w.embedding IS NOT NULL
+            WHERE  w.topic = :t AND w.embedding IS NOT NULL AND {_WIKI_CONTENT_ONLY}
               AND  p.content_embedding IS NOT NULL
               AND  NVL(p.visibility,'content') = 'content'
             ORDER  BY dist
@@ -343,11 +340,11 @@ def graph_data(conn):
     """Everything a knowledge-graph view needs, in one payload: wiki topics as hub nodes,
     the content items they cite as leaf nodes, topic->topic cross-links (page_links), and
     citation edges (page_sources). Only CITED posts become nodes, so the payload stays
-    bounded however large the brain grows. The citation join filters visibility — a private
-    item cited by a page must not leak through the graph."""
+    bounded however large the brain grows. A page with a private source is hidden
+    along with its citation edges until it is rebuilt from visible content."""
     nodes, links = [], []
     with conn.cursor() as cur:
-        cur.execute("SELECT page_id, topic FROM wiki_pages ORDER BY topic")
+        cur.execute(f"SELECT page_id, topic FROM wiki_pages w WHERE {_WIKI_CONTENT_ONLY} ORDER BY topic")
         by_pid = {int(pid): t for pid, t in cur.fetchall()}
         nodes += [{"id": f"wiki:{t}", "type": "topic", "label": t}
                   for t in sorted(by_pid.values())]

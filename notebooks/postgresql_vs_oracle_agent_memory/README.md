@@ -4,6 +4,18 @@
 
 All memories are synthetic. The relevance fixture contains 100 memories and eight questions. Both engines receive identical Oracle-generated vectors and BGE reranking scores; PostgreSQL's inference is external in this experiment. The notebook makes no paid model-service calls.
 
+## Try the Python integrations
+
+After the SQL comparison and its cleanup cell, run any of the optional examples. Each starts with a pinned install command for the running kernel and uses the same Oracle development schema. No chat model or API key is needed.
+
+| Package | Try it in the notebook |
+| --- | --- |
+| [langchain-oracledb](https://pypi.org/project/langchain-oracledb/) | Ask a LangChain retriever for the AX417 checkout fix and match the returned document ID to the SQL fixture. |
+| [langgraph-oracledb](https://pypi.org/project/langgraph-oracledb/) | Pause a support workflow for approval, reconnect, and resume it using the saved thread ID. |
+| [oracleagentmemory](https://pypi.org/project/oracleagentmemory/) | Record Mina's email preference, then recall it from a fresh client in a later case. Repeat the search for another user to check the scope. |
+
+Use a development schema for these examples. LangChain drops its temporary vector table. LangGraph initializes its standard checkpoint tables and deletes the example thread after resuming it. Oracle AI Agent Memory initializes the dedicated `PG_ORACLE_CASES` store and deletes the example user and associated records after recall. Both packages retain their schema objects for subsequent runs. The memory SDK also requires `CREATE TRIGGER` for initial setup.
+
 ## Files
 
 | File | Purpose |
@@ -138,7 +150,7 @@ This example tests local DDS authentication and row/cell grants on Free 23.26.3.
 
 ## Cleanup
 
-The final cell removes the notebook's tables and supporting objects, then closes both connections. Run it after an earlier cell fails while the kernel is available. After a lost kernel, the next setup resets the same fixed objects. Existing models remain loaded. Deleting result files does not remove database objects.
+The comparison's cleanup cell removes its tables and supporting objects, then closes both database connections. If a comparison cell fails while the kernel is available, run the comparison's cleanup cell. Each optional Python example handles its own cleanup. After a lost kernel, the next setup resets the same fixed objects. Existing models remain loaded. Deleting result files does not remove database objects.
 
 After finishing with local containers, stop them without deleting their data:
 

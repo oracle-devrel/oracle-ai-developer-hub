@@ -167,11 +167,18 @@ sample, start the research CLI from the Second Brain directory. It uses the
 research agent's Anthropic configuration and Oracle AI Agent Memory. The database
 user needs permission to create the checkpoint tables on first use.
 
-The CLI and hosted server pin Oracle AI Agent Memory 26.8.1. New memory stores
-passed local tests. In a local test, the SDK rejected search-index metadata
-when opening a managed 26.6 hybrid store, including after opening it with 26.6.1.
-If you already have a 26.6 hybrid store, validate the upgrade on a copy before
-connecting this release to that store.
+The CLI and hosted server pin Oracle AI Agent Memory 26.8.1. To migrate an
+existing 26.6 hybrid store, run this once with the same database owner and
+`OAMP_STORE_ID` used by your app (the default is `brain`). Run the migration
+as a maintenance operation before restarting writers.
+
+```bash
+./.venv/bin/python scripts/upgrade_oamp_store.py
+```
+
+The command reads the actual Oracle Text index settings, restores the missing
+sync metadata on schema version 12, then lets the SDK upgrade the store. A
+new store initializes as part of normal CLI startup.
 
 ```bash
 ./.venv/bin/python oracle/agent/ask.py

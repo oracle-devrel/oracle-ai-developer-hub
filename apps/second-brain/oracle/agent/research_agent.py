@@ -8,15 +8,16 @@ This ties the whole thesis together:
 The agent searches your content, synthesizes a grounded answer, cites your videos,
 and records what it found so future questions build on past research.
 """
-import os
 import json
-import anthropic
+import os
+from dataclasses import dataclass, field
 
 import llm
-from memory import record, recall
-from content import search_hybrid, get_post, get_wiki_page
+from content import get_post, get_wiki_page, search_hybrid
+from memory import recall, record
 from procedural import seed_tools, select_tools
-from semantic_memory import semantic_recall, consolidate
+from semantic_memory import consolidate, semantic_recall
+
 
 # MEMORY BACKEND — the honest recommendation: run Oracle's official AI Agent Memory
 # package (oamp_memory.py) — maintained, benchmarked, automatic extraction, hybrid
@@ -238,24 +239,44 @@ def _maybe_consolidate(client, conn, every=None):
         print(f"[auto-consolidate] skipped: {type(e).__name__}: {str(e)[:120]}")
 
 
-def _run_tool(conn, name, inp):
+def _run_tool(conn, name, inp, *, embedder=None):
     try:
         if name == "search_content":
-            return search_hybrid(conn, inp["query"], int(inp.get("k", 5)))
+            query, k = inp["query"], int(inp.get("k", 5))
+            if embedder is None:
+                return search_hybrid(conn, query, k)
+            if not isinstance(query, str) or not query.strip() or len(query) > 4000 or not 1 <= k <= 10:
+                return {"error": "Provide a nonempty query of at most 4000 characters and k between 1 and 10."}
+            return search_hybrid(conn, query, k, query_vector=embedder.embed_query(query))
         if name == "get_post":
             return get_post(conn, int(inp["post_id"]))
         if name == "get_wiki_page":
-            return get_wiki_page(conn, inp["topic"])
+            return get_wiki_page(conn, inp["topic"], content_only_sources=embedder is not None)
         return {"error": f"unknown tool {name}"}
     except Exception as e:
         # malformed model input (e.g. post_id null) becomes an error RESULT the model
         # can recover from, instead of killing the whole run after paid work.
+        if embedder is not None:
+            return {"error": "The requested tool could not complete."}
         return {"error": f"{type(e).__name__}: {str(e)[:200]}"}
 
 
-def run_research(client, conn, question, history=None):
-    """Answer `question` grounded in the content; record the run to memory. Returns (answer, sources).
-    `history` = prior conversation turns (working memory) for multi-turn follow-ups."""
+@dataclass
+class ResearchTurn:
+    """Transient provider messages and evidence for a single research turn."""
+
+    messages: list
+    searched: list = field(default_factory=list)
+    read: list = field(default_factory=list)
+    answer: str = ""
+    container_id: str | None = None
+    turns: int = 0
+    tool_calls: list = field(default_factory=list)
+    status: str = "model"
+    verification_available: bool = True
+
+
+def prepare_research(conn, question, history):
     prior = recall(conn, question, k=3)
     prior_txt = "\n".join(f"- {m.get('detail') or ''}" for m in prior) if prior else "(no prior research yet)"
     facts = (oamp_memory.recall_facts(conn, question, k=5) if MEMORY_BACKEND == "oamp"
@@ -272,52 +293,61 @@ def run_research(client, conn, question, history=None):
                        if tool_hint else "")),
     })
 
-    searched = []   # (title, url) surfaced by search — CANDIDATES, not necessarily used
-    read = []       # (title, url) the agent actually opened (get_post / get_wiki_page) — used
-    answer = ""
-    container_id = None   # server-side tools may run in a code-execution container; when a
-    turns = 0             # turn pauses mid-container, the resume MUST reference the same one
-    while True:
-        turns += 1
-        if turns > int(os.environ.get("RESEARCH_MAX_TURNS", "20")):
-            answer = answer or "(stopped: research loop hit its turn cap without a final answer)"
-            break
-        kwargs = {"container": container_id} if container_id else {}
-        resp = client.messages.create(
-            model=MODEL, max_tokens=4096, thinking={"type": "adaptive"},
-            system=SYSTEM, tools=TOOLS, messages=messages, **kwargs,
-        )
-        llm.record_usage(MODEL, resp.usage.input_tokens, resp.usage.output_tokens)
-        c = getattr(resp, "container", None)
-        container_id = c.id if c else container_id
-        # web_search is server-side; when it hits its loop limit, re-send to let it continue
-        if resp.stop_reason == "pause_turn":
-            messages.append({"role": "assistant", "content": resp.content})
-            continue
-        if resp.stop_reason != "tool_use":
-            answer = "".join(b.text for b in resp.content if b.type == "text")
-            break
+    return ResearchTurn(messages)
 
-        messages.append({"role": "assistant", "content": resp.content})
-        results = []
-        for b in resp.content:
-            if b.type == "tool_use":
-                out = _run_tool(conn, b.name, b.input)
-                if b.name == "search_content" and isinstance(out, list):
-                    for r in out:
-                        searched.append((r["title"], r["url"]))
-                elif b.name == "get_post" and isinstance(out, dict) and out.get("title"):
-                    read.append((out["title"], out.get("url")))
-                elif b.name == "get_wiki_page" and isinstance(out, dict) and out.get("topic"):
-                    read.append((f"wiki: {out['topic']}", None))
-                    for cdict in out.get("citations", []):
-                        read.append((cdict["title"], cdict["url"]))
-                results.append({
-                    "type": "tool_result", "tool_use_id": b.id,
-                    "content": json.dumps(out, default=str),
-                })
-        messages.append({"role": "user", "content": results})
 
+def research_model_step(client, turn, *, timeout=None):
+    turn.turns += 1
+    if turn.turns > int(os.environ.get("RESEARCH_MAX_TURNS", "20")):
+        turn.answer = "(stopped: research loop hit its turn cap without a final answer)"
+        turn.status = "stopped"
+        return
+    # Provider-side tools must reuse their container within an unfinished turn.
+    kwargs = {"container": turn.container_id} if turn.container_id else {}
+    if timeout is not None:
+        kwargs["timeout"] = timeout
+    resp = client.messages.create(
+        model=MODEL, max_tokens=4096, thinking={"type": "adaptive"},
+        system=SYSTEM, tools=TOOLS, messages=turn.messages, **kwargs,
+    )
+    llm.record_usage(MODEL, resp.usage.input_tokens, resp.usage.output_tokens)
+    container = getattr(resp, "container", None)
+    if container:
+        turn.container_id = container.id
+    if resp.stop_reason in ("pause_turn", "tool_use"):
+        turn.messages.append({"role": "assistant", "content": resp.content})
+        if resp.stop_reason == "tool_use":
+            turn.tool_calls = [block for block in resp.content if block.type == "tool_use"]
+            turn.status = "tools"
+        return
+    turn.answer = "".join(block.text for block in resp.content if block.type == "text")
+    turn.status = "complete"
+
+
+def research_tool_step(conn, turn, *, embedder=None, check_budget=None):
+    results = []
+    for block in turn.tool_calls:
+        if check_budget is not None:
+            check_budget()
+        out = _run_tool(conn, block.name, block.input, embedder=embedder)
+        if block.name == "search_content" and isinstance(out, list):
+            turn.searched.extend((row["title"], row["url"]) for row in out)
+        elif block.name == "get_post" and isinstance(out, dict) and out.get("title"):
+            turn.read.append((out["title"], out.get("url")))
+        elif block.name == "get_wiki_page" and isinstance(out, dict) and out.get("topic"):
+            turn.read.append((f"wiki: {out['topic']}", None))
+            turn.read.extend((cite["title"], cite["url"]) for cite in out.get("citations", []))
+        payload = json.dumps(out, default=str)
+        if embedder is not None and len(payload) > 20_000:
+            payload = json.dumps({"preview": payload[:20_000], "truncated": True})
+        results.append({"type": "tool_result", "tool_use_id": block.id, "content": payload})
+    turn.messages.append({"role": "user", "content": results})
+    turn.tool_calls = []
+    turn.status = "model"
+
+
+def finish_research(client, turn):
+    answer, messages = turn.answer, turn.messages
     # Verification pass (the accuracy gate): fact-check the draft against the run's own tool
     # evidence BEFORE it is returned or remembered — a wrong claim that gets recorded would be
     # recalled on future runs and consolidated into a durable "fact". Opt out: RESEARCH_VERIFY=0.
@@ -329,17 +359,22 @@ def run_research(client, conn, question, history=None):
             if flagged:
                 answer = revised
         except Exception as e:
-            print(f"  (verification pass unavailable, returning unverified draft: {e})")
+            turn.verification_available = False
+            print(f"  (verification pass unavailable, returning unverified draft: {type(e).__name__})")
 
     # Sources = what the answer actually USED, not everything surfaced: items the agent opened
     # (get_post/get_wiki_page), plus any searched item whose title the answer names. This keeps the
     # citation list and the recorded reward honest (grounding), instead of listing every search hit.
     alow = (answer or "").lower()
-    cited = [(t, u) for (t, u) in searched if t and t.lower() in alow]
-    uniq = list(dict.fromkeys(t for t, _ in read + cited if t))
-    found = len(uniq) > 0
+    cited = [(t, u) for (t, u) in turn.searched if t and t.lower() in alow]
+    sources = list(dict.fromkeys(t for t, _ in turn.read + cited if t))
+    return answer, sources, flagged
+
+
+def remember_research(client, conn, question, answer, sources, searched, flagged):
+    found = bool(sources)
     if found:
-        detail = "researched '" + question + "' -> sources: " + "; ".join(uniq[:5])
+        detail = "researched '" + question + "' -> sources: " + "; ".join(sources[:5])
     elif searched:
         detail = f"researched '{question}' -> answered without citing specific content"
     else:
@@ -355,4 +390,15 @@ def run_research(client, conn, question, history=None):
         oamp_memory.record_exchange(conn, question, answer)
     else:
         _maybe_consolidate(client, conn)   # learning track: episodic -> semantic, by hand
-    return answer, uniq
+
+
+def run_research(client, conn, question, history=None):
+    """Answer `question` grounded in the content and record the run to memory."""
+    turn = prepare_research(conn, question, history)
+    while turn.status == "model":
+        research_model_step(client, turn)
+        if turn.status == "tools":
+            research_tool_step(conn, turn)
+    answer, sources, flagged = finish_research(client, turn)
+    remember_research(client, conn, question, answer, sources, turn.searched, flagged)
+    return answer, sources

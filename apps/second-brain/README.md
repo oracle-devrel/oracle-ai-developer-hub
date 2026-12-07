@@ -160,6 +160,33 @@ server-side web search — build yours on whatever you like. The same "research 
 also runs inside ChatGPT, over MCP, where whatever model you're chatting with executes the
 playbooks. The engine is swappable. Your brain stays put.
 
+### Resume research with LangChain and LangGraph
+
+After the database quickstart and sample load, install the optional dependencies
+from the Second Brain directory. This mode uses the research agent's Anthropic
+configuration and Oracle AI Agent Memory. The database user needs permission to
+create the checkpoint tables on first use.
+
+```bash
+./.venv/bin/python -m pip install -r oracle/agent/requirements-langgraph.txt
+./.venv/bin/python oracle/agent/ask.py --engine langgraph
+# Ask a question about the public sample, wait for the cited answer, then type exit.
+# Replace the example session ID below with the one printed by ask.py.
+./.venv/bin/python oracle/agent/ask.py --engine langgraph --thread-id sess-0123456789
+# Ask "Which source supported your last answer?"
+```
+
+In this mode, `langchain-oracledb` embeds search queries with the database's
+MINILM model. The same hybrid search ranks the sample posts, passages, and wiki
+pages. `langgraph-oracledb` checkpoints the thread ID and completed turn sequence
+in Oracle. After restart, the agent loads recent visible conversation turns,
+while `oracleagentmemory` handles durable facts.
+
+To see the checkpoint, filter the Oracle `CHECKPOINTS` table by the thread ID
+with the `second-brain:` prefix. The checkpoint contains progress metadata.
+Treat each thread as a single local CLI session. If a run stops before an answer
+is saved, reopen the last completed thread and submit the question again.
+
 ## Step 4 — Beyond the quickstart: make it a real second brain
 
 Once the basics work, this scales into a real second brain — the full path is in

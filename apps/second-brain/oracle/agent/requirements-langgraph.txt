@@ -1,0 +1,4 @@
+-r requirements.txt
+langchain-oracledb==1.4.0
+langgraph==1.2.0
+langgraph-oracledb==1.0.1

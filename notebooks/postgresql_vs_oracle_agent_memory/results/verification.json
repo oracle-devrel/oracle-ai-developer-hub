@@ -1,6 +1,6 @@
 {
-  "started_at": "2026-11-06T22:26:31.137417+00:00",
-  "python": "3.14.2",
+  "started_at": "2026-12-07T14:53:39.176340+00:00",
+  "python": "3.12.5",
   "oracle": "23.26.3.0.0",
   "program": "devrel-developerhub-postgresql-versus-oracle-ai-database-for-agent-memory",
   "checks": {
@@ -619,7 +619,7 @@
       "Apache AGE"
     ]
   },
-  "postgres": "18.6 (Debian 18.6-1.pgdg12+2)",
+  "postgres": "19.0 (Debian 19.0-2.pgdg12+1)",
   "source_sha256": {
     "corpus.py": "dfb29b1eb145e589cca8dcf3f41e7a938d9bc7e976c6fb09fc76b35d78b0fd59",
     "qrels.json": "ecf2a3f13aa088050f7f113d68bd273e93213dc6cb7ba9492e917728c6db6fd3",
@@ -642,7 +642,7 @@
   ],
   "extensions": {
     "vector": "0.8.7",
-    "pg_textsearch": "1.5.0"
+    "pg_textsearch": "1.6.1"
   },
   "retrieval": [
     {
@@ -3217,7 +3217,7 @@
     },
     "status": "passed"
   },
-  "finished_at": "2026-11-06T22:27:05.176678+00:00",
+  "finished_at": "2026-12-07T14:54:11.045281+00:00",
   "passed_checks": 127,
   "failed_checks": 0
 }

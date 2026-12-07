@@ -1,6 +1,6 @@
 # PostgreSQL versus Oracle AI Database for agent memory
 
-[Open the notebook](postgresql_vs_oracle_agent_memory.ipynb) to compare memory writes and retrieval using Oracle AI Database 26ai and PostgreSQL with pgvector and pg_textsearch. It demonstrates local ONNX inference, SQL property graphs, hybrid retrieval, transaction visibility, and database access controls.
+[Open the notebook](postgresql_vs_oracle_agent_memory.ipynb) to compare memory writes and retrieval using Oracle AI Database 26ai and PostgreSQL 19 with pgvector and pg_textsearch. It demonstrates local ONNX inference, SQL property graphs, hybrid retrieval, transaction visibility, and database access controls.
 
 All memories are synthetic. The relevance fixture contains 100 memories and eight questions. Both engines receive identical Oracle-generated vectors and BGE reranking scores; PostgreSQL's inference is external in this experiment. The notebook makes no paid model-service calls.
 
@@ -24,11 +24,11 @@ Download the whole folder and keep its supporting files together.
 
 ## Prerequisites
 
-Use a Python 3.11+ Jupyter kernel and development instances of Oracle AI Database 26ai and PostgreSQL with pgvector and pg_textsearch. Docker is needed if you use the supplied PostgreSQL image or the optional local DDS example.
+Use a Python 3.11+ Jupyter kernel and development instances of Oracle AI Database 26ai and PostgreSQL 19 with pgvector and pg_textsearch. Docker is needed if you use the supplied PostgreSQL image or the optional local DDS example.
 
 Use a non-SYS schema owner without `EXEMPT ACCESS POLICY`. It needs tablespace quota; `CREATE SESSION`, `CREATE TABLE`, `CREATE PROCEDURE`, and `CREATE PROPERTY GRAPH`; Oracle Text access through `CTXAPP`; and `EXECUTE ON DBMS_RLS`. Loading a missing model also requires `CREATE MINING MODEL` and execute access to `DBMS_VECTOR`. Wallet-based connections aren't configured by this example.
 
-The PostgreSQL account needs extension and role-administration privileges for setup. The recorded run uses Oracle Free 23.26.3.0.0, PostgreSQL 18.6, pgvector 0.8.7, and pg_textsearch 1.5.0.
+The PostgreSQL account needs extension and role-administration privileges for setup. The recorded run uses Oracle Free 23.26.3.0.0, PostgreSQL 19.0, pgvector 0.8.7, and pg_textsearch 1.6.1.
 
 ## Database setup
 
@@ -40,7 +40,7 @@ The BGE reranker must already be loaded as `BGE_RERANKER`, or you must set `RERA
 
 ### Start the databases
 
-If your local containers already exist, start them:
+If your Oracle and PostgreSQL 19 containers already exist, start them:
 
 ```bash
 docker start oracle-free pg-oracle-postgres
@@ -54,7 +54,7 @@ If you need a new PostgreSQL instance, run these commands from the Developer Hub
 ```bash
 docker build \
   -f notebooks/postgresql_vs_oracle_agent_memory/Dockerfile.postgres \
-  -t pg-oracle-postgres:pg18-bm25 \
+  -t pg-oracle-postgres:pg19-bm25 \
   notebooks/postgresql_vs_oracle_agent_memory
 ```
 
@@ -64,7 +64,7 @@ Set `POSTGRES_PASSWORD` privately in your shell, then create the container:
 docker run -d --name pg-oracle-postgres \
   -p 127.0.0.1:5547:5432 \
   -e POSTGRES_PASSWORD -e POSTGRES_DB=pg_oracle \
-  pg-oracle-postgres:pg18-bm25
+  pg-oracle-postgres:pg19-bm25
 ```
 
 Use that password in `PG_DSN` below. The image includes both PostgreSQL extensions and configures pg_textsearch in `shared_preload_libraries`. The notebook enables the extensions if needed. An Oracle development database must already be available.

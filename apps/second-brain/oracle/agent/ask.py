@@ -17,11 +17,12 @@ from research_agent import run_research
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Chat with your Second Brain.")
-    parser.add_argument("--engine", choices=("classic", "langgraph"), default="classic")
+    parser.add_argument("--engine", choices=("classic", "langgraph"), default="langgraph",
+                        help="Research engine (default: langgraph).")
     parser.add_argument("--thread-id", help="Resume a saved LangGraph conversation.")
     args = parser.parse_args(argv)
     if args.thread_id and args.engine != "langgraph":
-        parser.error("--thread-id requires --engine langgraph.")
+        parser.error("--thread-id cannot be used with --engine classic.")
     if args.engine == "classic":
         _chat(new_session())
         return 0
@@ -29,7 +30,7 @@ def main(argv=None):
     try:
         from langgraph_research import LangGraphResearch, thread_lock
     except ImportError:
-        parser.exit(2, "Install the optional oracle/agent/requirements-langgraph.txt dependencies.\n")
+        parser.exit(2, "Install the research dependencies from oracle/agent/requirements.txt.\n")
     sid = args.thread_id or new_session()
     try:
         with thread_lock(sid):

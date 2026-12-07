@@ -162,17 +162,16 @@ playbooks. The engine is swappable. Your brain stays put.
 
 ### Resume research with LangChain and LangGraph
 
-After the database quickstart and sample load, install the optional dependencies
-from the Second Brain directory. This mode uses the research agent's Anthropic
-configuration and Oracle AI Agent Memory. The database user needs permission to
-create the checkpoint tables on first use.
+The standard quickstart installs LangChain and LangGraph. After loading the
+sample, start the research CLI from the Second Brain directory. It uses the
+research agent's Anthropic configuration and Oracle AI Agent Memory. The database
+user needs permission to create the checkpoint tables on first use.
 
 ```bash
-./.venv/bin/python -m pip install -r oracle/agent/requirements-langgraph.txt
-./.venv/bin/python oracle/agent/ask.py --engine langgraph
+./.venv/bin/python oracle/agent/ask.py
 # Ask a question about the public sample, wait for the cited answer, then type exit.
 # Replace the example session ID below with the one printed by ask.py.
-./.venv/bin/python oracle/agent/ask.py --engine langgraph --thread-id sess-0123456789
+./.venv/bin/python oracle/agent/ask.py --thread-id sess-0123456789
 # Ask "Which source supported your last answer?"
 ```
 
@@ -186,6 +185,7 @@ To see the checkpoint, filter the Oracle `CHECKPOINTS` table by the thread ID
 with the `second-brain:` prefix. The checkpoint contains progress metadata.
 Treat each thread as a single local CLI session. If a run stops before an answer
 is saved, reopen the last completed thread and submit the question again.
+Use `ask.py --engine classic` to run the original research loop.
 
 ## Step 4 — Beyond the quickstart: make it a real second brain
 

@@ -1,4 +1,4 @@
-"""Focused test cases for the optional Second Brain research engine."""
+"""Focused test cases for the default Second Brain research engine."""
 
 import pathlib
 import sys
@@ -57,9 +57,26 @@ class LangGraphResearchTests(TestCase):
             import langgraph_research as engine
         except ModuleNotFoundError as exc:
             if exc.name in {"langchain_oracledb", "langgraph", "langgraph_oracledb"}:
-                self.skipTest("Install requirements-langgraph.txt to run the graph tests.")
+                self.skipTest("Install oracle/agent/requirements.txt to run the graph tests.")
             raise
         self.engine = engine
+
+    def test_cli_defaults_to_langgraph_for_new_and_saved_threads(self):
+        from contextlib import nullcontext
+
+        import ask
+
+        sid = "sess-0123456789"
+        with (
+            patch.object(ask, "new_session", return_value=sid),
+            patch.object(ask, "_chat") as chat,
+            patch.object(self.engine, "thread_lock", return_value=nullcontext()),
+        ):
+            assert ask.main([]) == 0
+            chat.assert_called_once_with(sid, graph_engine=self.engine.LangGraphResearch, resume=False)
+            chat.reset_mock()
+            assert ask.main(["--thread-id", sid]) == 0
+            chat.assert_called_once_with(sid, graph_engine=self.engine.LangGraphResearch, resume=True)
 
     def test_model_tools_and_verification_follow_graph_edges(self):
         engine = self.engine

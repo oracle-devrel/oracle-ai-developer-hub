@@ -1,4 +1,4 @@
-"""Opt-in research workflow with Oracle embeddings and metadata-only checkpoints."""
+"""Default research workflow with Oracle embeddings and metadata-only checkpoints."""
 
 import fcntl
 import os
@@ -65,13 +65,13 @@ def _oracle_saver(conn):
 def _require_memory_backend():
     if research.MEMORY_BACKEND != "oamp":
         raise ValueError(
-            "LangGraph mode requires Oracle AI Agent Memory. Install the optional requirements "
+            "LangGraph mode requires Oracle AI Agent Memory. Install requirements.txt "
             "and select MEMORY_BACKEND=oamp."
         )
     try:
         from oracleagentmemory.core import OracleAgentMemory  # noqa: F401
     except ImportError:
-        raise ValueError("Install requirements-langgraph.txt to enable Oracle AI Agent Memory.") from None
+        raise ValueError("Install requirements.txt to enable Oracle AI Agent Memory.") from None
 
 
 def _turn_graph(client, conn, embedder, remaining):
@@ -131,7 +131,7 @@ class LangGraphResearch:
             saver = _oracle_saver(conn)
             saver.setup()
         except ImportError:
-            raise ValueError("Install requirements-langgraph.txt to enable Oracle checkpoints.") from None
+            raise ValueError("Install requirements.txt to enable Oracle checkpoints.") from None
         except Exception:
             raise ValueError(
                 "Could not initialize Oracle checkpoints. Check connectivity, CREATE TABLE privileges, "

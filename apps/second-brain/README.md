@@ -142,7 +142,7 @@ model, so the pipeline is the same.
 
 ```bash
 # oracle/.env:  ANTHROPIC_API_KEY=sk-ant-...   (this demo agent is the Claude build)
-cd oracle/agent && ../../.venv/bin/python demo_research.py
+./.venv/bin/python oracle/agent/ask.py
 # No Claude key? You lose nothing: the same "research my brain" move runs in any MCP
 # client (Step 4), and every other LLM step swaps engines freely — LLM_PROVIDER=openai
 # or LLM_PROVIDER=ollama (free + local) in oracle/.env.
@@ -175,7 +175,7 @@ user needs permission to create the checkpoint tables on first use.
 # Ask "Which source supported your last answer?"
 ```
 
-In this mode, `langchain-oracledb` embeds search queries with the database's
+`langchain-oracledb` embeds search queries with the database's
 MINILM model. The same hybrid search ranks the sample posts, passages, and wiki
 pages. `langgraph-oracledb` checkpoints the thread ID and completed turn sequence
 in Oracle. After restart, the agent loads recent visible conversation turns,
@@ -324,7 +324,8 @@ that catch silent quality regressions — is in
   (`oracleagentmemory` — maintained + benchmarked, auto-extraction, hybrid retrieval, the
   privacy guard as custom extraction instructions **plus a structural deny-list sweep that
   enforces it**, and global consolidated facts merged into recall; `oamp_memory.py`).
-  `MEMORY_BACKEND=custom` switches to the **learning track**: the same layer hand-built as
+  In the classic CLI (`ask.py --engine classic`), `MEMORY_BACKEND=custom` selects the
+  **learning track**: the same layer hand-built as
   tables you can read with SQL (how Oracle's DeepLearning.AI course teaches it) — and the
   **fully-local path**, auto-selected when you configure Ollama. Episodic + procedural are
   this build's extensions of the core on both (+ a

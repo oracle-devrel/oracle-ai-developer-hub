@@ -1,6 +1,6 @@
 anthropic>=0.40
 oracledb==4.0.2             # tested with OracleEmbeddings CLOB collections and Agent Memory
-oracleagentmemory>=26.6.0   # Oracle AI Agent Memory — the default memory backend (oamp_memory.py)
+oracleagentmemory==26.8.1   # Oracle AI Agent Memory — the default memory backend (oamp_memory.py)
 langchain-oracledb==1.4.0
 langgraph==1.2.0
 langgraph-oracledb==1.0.1

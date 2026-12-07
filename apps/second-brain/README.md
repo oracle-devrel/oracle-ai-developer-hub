@@ -167,6 +167,12 @@ sample, start the research CLI from the Second Brain directory. It uses the
 research agent's Anthropic configuration and Oracle AI Agent Memory. The database
 user needs permission to create the checkpoint tables on first use.
 
+The CLI and hosted server pin Oracle AI Agent Memory 26.8.1. New memory stores
+passed local tests. In a local test, the SDK rejected search-index metadata
+when opening a managed 26.6 hybrid store, including after opening it with 26.6.1.
+If you already have a 26.6 hybrid store, validate the upgrade on a copy before
+connecting this release to that store.
+
 ```bash
 ./.venv/bin/python oracle/agent/ask.py
 # Ask a question about the public sample, wait for the cited answer, then type exit.

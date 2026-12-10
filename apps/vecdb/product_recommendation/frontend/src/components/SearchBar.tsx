@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Search, Upload } from 'lucide-react';
 import { ViewToggle } from './ViewToggle';
 
@@ -7,6 +7,7 @@ interface SearchBarProps {
   onImageSearch: (file: File) => void;
   searchQuery: string;
   searchMode: 'text' | 'image';
+  imageFile: File | null;
   onSearchModeChange: (mode: 'text' | 'image') => void;
   viewMode: 'grid' | 'list';
   onViewModeChange: (mode: 'grid' | 'list') => void;
@@ -17,13 +18,26 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   onImageSearch, 
   searchQuery,
   searchMode,
+  imageFile,
   onSearchModeChange,
   viewMode,
   onViewModeChange
 }) => {
   const [query, setQuery] = useState(searchQuery);
   const [dragActive, setDragActive] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!imageFile) {
+      setPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(imageFile);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [imageFile]);
 
   const handleTextSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -31,9 +45,16 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   };
 
   const handleImageUpload = (file: File) => {
-    if (file && file.type.startsWith('image/')) {
-      onImageSearch(file);
+    if (!['image/png', 'image/jpeg', 'image/gif'].includes(file.type)) {
+      setUploadError('Choose a PNG, JPG, or GIF image.');
+      return;
     }
+    if (file.size > 10 * 1024 * 1024) {
+      setUploadError('Choose an image smaller than 10 MB.');
+      return;
+    }
+    setUploadError(null);
+    onImageSearch(file);
   };
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -41,6 +62,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     if (file) {
       handleImageUpload(file);
     }
+    e.currentTarget.value = '';
   };
 
   const handleDrag = (e: React.DragEvent) => {
@@ -126,30 +148,36 @@ export const SearchBar: React.FC<SearchBarProps> = ({
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*"
+            accept="image/png,image/jpeg,image/gif"
             onChange={handleFileInputChange}
             className="hidden"
           />
           
           <div className="space-y-4">
-            <div className="mx-auto w-16 h-16 text-gray-400">
+            {previewUrl && imageFile ? (
+              <div className="flex flex-col items-center gap-2">
+                <img src={previewUrl} alt={`Search image: ${imageFile.name}`} className="h-40 max-w-full object-contain" />
+                <span className="text-sm text-gray-600 break-all">{imageFile.name}</span>
+              </div>
+            ) : <div className="mx-auto w-16 h-16 text-gray-400">
               <Upload className="w-full h-full" />
-            </div>
+            </div>}
             
             <div>
               <h3 className="text-lg font-medium text-gray-900 mb-2">
-                Drop an image here or click to upload
+                {imageFile ? 'Search image' : 'Drop an image here or click to upload'}
               </h3>
               <p className="text-sm text-gray-500 mb-4">
                 PNG, JPG, GIF up to 10MB
               </p>
+              {uploadError && <p className="text-sm text-red-700" role="alert">{uploadError}</p>}
               
               <button
                 onClick={() => fileInputRef.current?.click()}
                 className="inline-flex items-center gap-2 px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium"
               >
                 <Upload className="w-4 h-4" />
-                Choose File
+                {imageFile ? 'Change Image' : 'Choose File'}
               </button>
             </div>
           </div>

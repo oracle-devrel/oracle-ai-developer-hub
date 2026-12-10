@@ -23,6 +23,7 @@ from fastapi.responses import JSONResponse
 from PIL import Image
 from pydantic import BaseModel
 from sentence_transformers import SentenceTransformer
+from sklearn.feature_extraction.text import TfidfVectorizer
 
 from oracle_vecdb import OracleVecDB, Configuration  # type: ignore[attr-defined]
 from oracle_vecdb.services.ords.exceptions import (
@@ -46,6 +47,7 @@ CATEGORIES_FILE = Path(__file__).with_name("categories.json")
 class SearchResult(BaseModel):
     id: str
     score: float
+    ranking_score: Optional[float] = None
     title: str
     description: str
     price: float
@@ -239,6 +241,8 @@ def _query_oracle(
     filters: Optional[Dict[str, Any]] = None,
     min_price: float = 0.0,
     max_price: float = float("inf"),
+    excluded_product: Optional[Dict[str, Any]] = None,
+    rerank_text: Optional[str] = None,
 ) -> List[SearchResult]:
 
     try:
@@ -246,7 +250,7 @@ def _query_oracle(
         response = vecdb_client.query(
             table_name=ORACLE_TEXT_TABLE,
             query_by={"vector": vector},
-            top_k=top_k,
+            top_k=200 if rerank_text else min(max(top_k * 5, 50), 200),
             filters=filters,
             include_vectors=False,
         )
@@ -259,22 +263,66 @@ def _query_oracle(
     matches = _extract_matches(response)
     results = [_as_search_result(match) for match in matches]
     bounded: List[SearchResult] = []
+    seen = set()
+
+    def product_key(item: SearchResult) -> tuple:
+        return (" ".join(item.title.casefold().split()),
+                " ".join(item.description.casefold().split()),
+                " ".join(item.category.casefold().split()), item.price)
+
+    excluded = _as_search_result(excluded_product) if excluded_product else None
+    excluded_key = product_key(excluded) if excluded and excluded.title else None
     for item in results:
         if item.price < min_price or item.price > max_price:
             continue
+        key = product_key(item)
+        if (excluded and item.id == excluded.id) or key == excluded_key or key in seen:
+            continue
+        seen.add(key)
         bounded.append(item)
-        if len(bounded) >= top_k:
+        if not rerank_text and len(bounded) >= top_k:
             break
 
-    if len(bounded) < top_k:
-        bounded.extend(results[: top_k - len(bounded)])
+    if rerank_text and bounded:
+        bounded = _rerank_text_results(bounded, rerank_text)
+    return bounded[:top_k]
 
-    return bounded
+
+def _rerank_text_results(results: List[SearchResult], query: str) -> List[SearchResult]:
+    # Keep vector similarity as `score`; ranking_score includes lexical evidence.
+    documents = [f'{item.title} {item.title} {item.description}' for item in results]
+    try:
+        vectorizer = TfidfVectorizer(
+            stop_words='english', ngram_range=(1, 2), sublinear_tf=True
+        )
+        matrix = vectorizer.fit_transform(documents + [query])
+        lexical_scores = (matrix[:-1] @ matrix[-1].T).toarray().ravel()
+    except ValueError:
+        return results
+    if not any(score > 0 for score in lexical_scores):
+        return results
+    ranked = [
+        item.model_copy(update={
+            'ranking_score': round(0.6 * item.score + 0.4 * float(lexical), 4)
+        })
+        for item, lexical in zip(results, lexical_scores)
+    ]
+    return sorted(ranked, key=lambda item: item.ranking_score or 0.0, reverse=True)
 
 
 def _parse_categories_param(value: Optional[str]) -> List[str]:
     if not value:
         return []
+    if value.lstrip().startswith('['):
+        try:
+            parsed = json.loads(value)
+        except (json.JSONDecodeError, TypeError):
+            raise HTTPException(status_code=400, detail='Invalid categories filter')
+        if not isinstance(parsed, list) or not all(isinstance(part, str) for part in parsed):
+            raise HTTPException(status_code=400, detail='Invalid categories filter')
+        return [part.strip() for part in parsed if part.strip()]
+    if value.strip() in _load_categories_from_file():
+        return [value.strip()]
     return [part.strip() for part in value.split(",") if part.strip()]
 
 
@@ -326,6 +374,7 @@ def get_products(
 
 
 class RichVectorSearchRequest(BaseModel):
+    id: str = ""
     title: str = ""
     description: str = ""
     image: str = ""
@@ -334,6 +383,7 @@ class RichVectorSearchRequest(BaseModel):
     min_price: float = 0.0
     max_price: float = 10000.0
     categories: str = ""
+    category: str = ""
 
 
 def _combine_embeddings(
@@ -375,7 +425,11 @@ async def vector_search_rich(
     )
 
     results = _query_oracle(
-        embedding, request.top_k, filters, request.min_price, request.max_price
+        embedding, request.top_k, filters, request.min_price, request.max_price,
+        excluded_product={"id": request.id, "metadata": {
+            "title": request.title, "description": request.description,
+            "category": request.category, "price": request.price,
+        }},
     )
 
     vector_search_history.append(
@@ -412,7 +466,7 @@ def search(
     filters = _build_filters(
         _parse_categories_param(categories), min_price, max_price
     )
-    return _query_oracle(embedding, top_k, filters, min_price, max_price)
+    return _query_oracle(embedding, top_k, filters, min_price, max_price, rerank_text=query)
 
 
 @app.post("/image-search", response_model=List[SearchResult])

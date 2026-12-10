@@ -7,3 +7,4 @@ python-dotenv
 datasets
 oracle-vecdb
 requests
+scikit-learn

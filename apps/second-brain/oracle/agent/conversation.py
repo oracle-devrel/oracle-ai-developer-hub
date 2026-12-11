@@ -15,7 +15,9 @@ def record_turn(conn, session_id, role, content):
     """Persist one dialogue turn. Structural privacy: a turn whose text trips the deterministic
     deny-list (deal/fee/contract terms) is tagged visibility='business' so it never re-enters the
     working-memory window or the Memory view. Same contract as posts.visibility."""
-    from oamp_memory import violates_privacy   # deterministic deny-list; lazy import keeps this cheap
+    from oamp_memory import (
+        violates_privacy,  # deterministic deny-list; lazy import keeps this cheap
+    )
     visibility = "business" if violates_privacy(content) else "content"
     with conn.cursor() as cur:
         cur.execute("SELECT NVL(MAX(seq), 0) + 1 FROM conversations WHERE session_id = :s",
@@ -44,6 +46,41 @@ def recent_turns(conn, session_id, n=12):
             s=session_id, n=n,
         )
         return [{"role": role, "content": content} for role, content in cur.fetchall()]
+
+
+def last_completed_sequence(conn, session_id):
+    """Return the sequence of the latest saved answer, including private turns."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT MAX(seq) FROM conversations WHERE session_id = :s AND role = 'assistant'",
+            s=session_id,
+        )
+        return cur.fetchone()[0]
+
+
+def record_exchange(conn, session_id, question, answer):
+    """Append both roles in one transaction on a thread with a single writer."""
+    import oracledb
+    from oamp_memory import violates_privacy
+
+    visibility = "business" if any(violates_privacy(text) for text in (question, answer)) else "content"
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT NVL(MAX(seq), 0) + 1 FROM conversations WHERE session_id = :s",
+                        s=session_id)
+            seq = cur.fetchone()[0]
+            cur.setinputsizes(None, None, None, oracledb.DB_TYPE_CLOB, None)
+            cur.executemany(
+                "INSERT INTO conversations (session_id, seq, role, content, visibility) "
+                "VALUES (:1, :2, :3, :4, :5)",
+                [(session_id, seq, "user", question, visibility),
+                 (session_id, seq + 1, "assistant", answer, visibility)],
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return seq + 1, visibility
 
 
 def list_recent_turns(conn, k=20):

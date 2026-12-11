@@ -142,7 +142,7 @@ model, so the pipeline is the same.
 
 ```bash
 # oracle/.env:  ANTHROPIC_API_KEY=sk-ant-...   (this demo agent is the Claude build)
-cd oracle/agent && ../../.venv/bin/python demo_research.py
+./.venv/bin/python oracle/agent/ask.py
 # No Claude key? You lose nothing: the same "research my brain" move runs in any MCP
 # client (Step 4), and every other LLM step swaps engines freely — LLM_PROVIDER=openai
 # or LLM_PROVIDER=ollama (free + local) in oracle/.env.
@@ -159,6 +159,46 @@ app picks its own engine: this research agent I built Claude-first because I wan
 server-side web search — build yours on whatever you like. The same "research my brain" move
 also runs inside ChatGPT, over MCP, where whatever model you're chatting with executes the
 playbooks. The engine is swappable. Your brain stays put.
+
+### Resume research with LangChain and LangGraph
+
+The standard quickstart installs LangChain and LangGraph. After loading the
+sample, start the research CLI from the Second Brain directory. It uses the
+research agent's Anthropic configuration and Oracle AI Agent Memory. The database
+user needs permission to create the checkpoint tables on first use.
+
+The CLI and hosted server pin Oracle AI Agent Memory 26.8.1. To migrate an
+existing 26.6 hybrid store, run this once with the same database owner and
+`OAMP_STORE_ID` used by your app (the default is `brain`). Run the migration
+as a maintenance operation before restarting writers.
+
+```bash
+./.venv/bin/python scripts/upgrade_oamp_store.py
+```
+
+The command reads the actual Oracle Text index settings, restores the missing
+sync metadata on schema version 12, then lets the SDK upgrade the store. A
+new store initializes as part of normal CLI startup.
+
+```bash
+./.venv/bin/python oracle/agent/ask.py
+# Ask a question about the public sample, wait for the cited answer, then type exit.
+# Replace the example session ID below with the one printed by ask.py.
+./.venv/bin/python oracle/agent/ask.py --thread-id sess-0123456789
+# Ask "Which source supported your last answer?"
+```
+
+`langchain-oracledb` embeds search queries with the database's
+MINILM model. The same hybrid search ranks the sample posts, passages, and wiki
+pages. `langgraph-oracledb` checkpoints the thread ID and completed turn sequence
+in Oracle. After restart, the agent loads recent visible conversation turns,
+while `oracleagentmemory` handles durable facts.
+
+To see the checkpoint, filter the Oracle `CHECKPOINTS` table by the thread ID
+with the `second-brain:` prefix. The checkpoint contains progress metadata.
+Treat each thread as a single local CLI session. If a run stops before an answer
+is saved, reopen the last completed thread and submit the question again.
+Use `ask.py --engine classic` to run the original research loop.
 
 ## Step 4 — Beyond the quickstart: make it a real second brain
 
@@ -297,7 +337,8 @@ that catch silent quality regressions — is in
   (`oracleagentmemory` — maintained + benchmarked, auto-extraction, hybrid retrieval, the
   privacy guard as custom extraction instructions **plus a structural deny-list sweep that
   enforces it**, and global consolidated facts merged into recall; `oamp_memory.py`).
-  `MEMORY_BACKEND=custom` switches to the **learning track**: the same layer hand-built as
+  In the classic CLI (`ask.py --engine classic`), `MEMORY_BACKEND=custom` selects the
+  **learning track**: the same layer hand-built as
   tables you can read with SQL (how Oracle's DeepLearning.AI course teaches it) — and the
   **fully-local path**, auto-selected when you configure Ollama. Episodic + procedural are
   this build's extensions of the core on both (+ a

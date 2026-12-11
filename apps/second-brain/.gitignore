@@ -33,6 +33,9 @@ sources/*/
 # OS / misc
 .DS_Store
 node_modules/
+
+# The read-only web UI serves this pinned upstream bundle offline.
+!/web/assets/vendor/force-graph.min.js
 oracle/agent/demo_screenshot.py
 
 # Claude Code tool config (permission history names local file moves — personal)

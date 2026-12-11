@@ -5,11 +5,22 @@ This is the 'knowledge' the research agent reasons over — distinct from agent_
 """
 
 import re
+from array import array
+from math import isfinite
 
 EMBED_MODEL = "MINILM"
 
+# Compiled prose can also contain a source that changed visibility after compilation.
+_WIKI_CONTENT_ONLY = """
+    EXISTS (SELECT 1 FROM page_sources s WHERE s.page_id = w.page_id)
+    AND NOT EXISTS (
+        SELECT 1 FROM page_sources s JOIN posts p ON p.post_id = s.post_id
+        WHERE s.page_id = w.page_id AND NVL(p.visibility, 'content') <> 'content'
+    )
+"""
 
-def search_content(conn, query, k=5):
+
+def search_content(conn, query, k=5, *, query_vector=None):
     """Return the k most semantically relevant matches, by meaning — across THREE levels,
     ranked together by distance:
       - 'wiki'    : a compiled topic page (synthesized knowledge over your content)
@@ -18,35 +29,40 @@ def search_content(conn, query, k=5):
     So a query can land on the synthesized page, the right post, AND the exact passage.
     Wiki hits carry the topic in `title` (and post_id IS NULL) — fetch the full page with
     get_wiki_page(topic)."""
+    if query_vector is None:
+        embedding = f"VECTOR_EMBEDDING({EMBED_MODEL} USING :q AS DATA)"
+        bindings = {"q": query}
+    else:
+        if len(query_vector) != 384 or not all(isfinite(x) for x in query_vector):
+            raise ValueError("MINILM must return a finite 384-dimensional query embedding")
+        embedding = ":qvec"
+        bindings = {"qvec": array("f", query_vector)}
     with conn.cursor() as cur:
         cur.execute(
             f"""
             SELECT * FROM (
               SELECT post_id, platform_id, kind, title, SUBSTR(caption, 1, 400) AS snippet, url,
                      series, 'item' AS lvl,
-                     VECTOR_DISTANCE(content_embedding,
-                                     VECTOR_EMBEDDING({EMBED_MODEL} USING :q AS DATA), COSINE) AS dist
+                     VECTOR_DISTANCE(content_embedding, {embedding}, COSINE) AS dist
               FROM   posts
               WHERE  content_embedding IS NOT NULL AND NVL(visibility,'content') = 'content'
               UNION ALL
               SELECT p.post_id, p.platform_id, p.kind, p.title, SUBSTR(ch.chunk, 1, 400) AS snippet,
                      p.url, p.series, 'passage' AS lvl,
-                     VECTOR_DISTANCE(ch.embedding,
-                                     VECTOR_EMBEDDING({EMBED_MODEL} USING :q AS DATA), COSINE) AS dist
+                     VECTOR_DISTANCE(ch.embedding, {embedding}, COSINE) AS dist
               FROM   content_chunks ch JOIN posts p ON p.post_id = ch.post_id
               WHERE  NVL(p.visibility,'content') = 'content'
               UNION ALL
               SELECT NULL AS post_id, 'wiki' AS platform_id, 'page' AS kind, topic AS title,
                      SUBSTR(body, 1, 400) AS snippet, NULL AS url, NULL AS series, 'wiki' AS lvl,
-                     VECTOR_DISTANCE(embedding,
-                                     VECTOR_EMBEDDING({EMBED_MODEL} USING :q AS DATA), COSINE) AS dist
-              FROM   wiki_pages
-              WHERE  embedding IS NOT NULL
+                     VECTOR_DISTANCE(w.embedding, {embedding}, COSINE) AS dist
+              FROM   wiki_pages w
+              WHERE  w.embedding IS NOT NULL AND {_WIKI_CONTENT_ONLY}
             )
             ORDER BY dist
             FETCH FIRST {int(k)} ROWS ONLY
             """,
-            q=query,
+            **bindings,
         )
         cols = [c[0].lower() for c in cur.description]
         return [dict(zip(cols, row)) for row in cur.fetchall()]
@@ -146,7 +162,7 @@ def _collapse(rows):
     return out
 
 
-def search_hybrid(conn, query, k=8, C=60):
+def search_hybrid(conn, query, k=8, C=60, *, query_vector=None):
     """Hybrid retrieval: fuse semantic (vector) and keyword (lexical) results with Reciprocal
     Rank Fusion. Vector handles meaning; lexical rescues exact tokens; a source-type weight
     keeps published content ahead of workflow chats on close calls. Returns the same row
@@ -156,7 +172,7 @@ def search_hybrid(conn, query, k=8, C=60):
     are summed: a document is rewarded for being found by BOTH retrievers, never for being
     chopped into more chunks than its neighbours."""
     pool = max(k * 3, 20)
-    vec = search_content(conn, query, pool)
+    vec = search_content(conn, query, pool, query_vector=query_vector)
     lex = _lexical_posts(conn, _terms(query), pool)
     scores, meta, retr = {}, {}, {}
     for rank, (rid, r) in enumerate(_collapse(vec)):
@@ -186,8 +202,11 @@ def get_wiki_page(conn, topic):
     Returns {topic, body, citations:[{post_id,title,platform,url}]} or None."""
     import json as _json
     with conn.cursor() as cur:
-        cur.execute("SELECT data FROM wiki_page_dv WHERE JSON_VALUE(data, '$.topic') = :t",
-                    t=topic)
+        cur.execute(
+            f"SELECT data FROM wiki_page_dv WHERE JSON_VALUE(data, '$.topic') = :t "
+            f"AND EXISTS (SELECT 1 FROM wiki_pages w WHERE w.topic = :t AND {_WIKI_CONTENT_ONLY})",
+            t=topic,
+        )
         row = cur.fetchone()
         if not row:
             return None
@@ -212,9 +231,9 @@ def get_wiki_page(conn, topic):
 
 
 def list_topics(conn):
-    """The compiled wiki topics (titles only)."""
+    """Titles of compiled wiki pages whose sources are still visible."""
     with conn.cursor() as cur:
-        cur.execute("SELECT topic FROM wiki_pages ORDER BY topic")
+        cur.execute(f"SELECT topic FROM wiki_pages w WHERE {_WIKI_CONTENT_ONLY} ORDER BY topic")
         return [r[0] for r in cur.fetchall()]
 
 
@@ -303,11 +322,11 @@ def related_topics(conn, topic, k=8):
     rule as everywhere: only content-scope posts can surface."""
     with conn.cursor() as cur:
         cur.execute(
-            """
+            f"""
             SELECT p.post_id, p.platform_id, p.kind, p.title, p.url, p.series,
                    VECTOR_DISTANCE(p.content_embedding, w.embedding, COSINE) AS dist
             FROM   wiki_pages w, posts p
-            WHERE  w.topic = :t AND w.embedding IS NOT NULL
+            WHERE  w.topic = :t AND w.embedding IS NOT NULL AND {_WIKI_CONTENT_ONLY}
               AND  p.content_embedding IS NOT NULL
               AND  NVL(p.visibility,'content') = 'content'
             ORDER  BY dist
@@ -321,11 +340,11 @@ def graph_data(conn):
     """Everything a knowledge-graph view needs, in one payload: wiki topics as hub nodes,
     the content items they cite as leaf nodes, topic->topic cross-links (page_links), and
     citation edges (page_sources). Only CITED posts become nodes, so the payload stays
-    bounded however large the brain grows. The citation join filters visibility — a private
-    item cited by a page must not leak through the graph."""
+    bounded however large the brain grows. A page with a private source is hidden
+    along with its citation edges until it is rebuilt from visible content."""
     nodes, links = [], []
     with conn.cursor() as cur:
-        cur.execute("SELECT page_id, topic FROM wiki_pages ORDER BY topic")
+        cur.execute(f"SELECT page_id, topic FROM wiki_pages w WHERE {_WIKI_CONTENT_ONLY} ORDER BY topic")
         by_pid = {int(pid): t for pid, t in cur.fetchall()}
         nodes += [{"id": f"wiki:{t}", "type": "topic", "label": t}
                   for t in sorted(by_pid.values())]

@@ -35,8 +35,8 @@ semantic edges you grow on double-click:
 | **Feed** | Newest items. |
 | **Overview** | "What's in my brain": by-source and by-type bars, series, coverage, memory counts, and the source-health panel. |
 
-Structural privacy holds throughout: every read filters `visibility='content'`, so business/deal
-data (content **and** agent memory) never appears — safe to demo on screen.
+Reads are scoped to `visibility='content'`. If a wiki source becomes private, Search,
+Wiki, and Graph hide its compiled page until the wiki is rebuilt from visible sources.
 
 ## The agents registry is auto-detected
 
@@ -60,7 +60,43 @@ If `.git/hooks` is ever wiped, reinstall from the committed copy: `cp scripts/gi
 .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit` (the private repo has its own under
 `private/.git/hooks/`).
 
-## Enabling / deploying
+## Try it locally with one note
+
+From the Second Brain directory, finish the [database and Python quickstart](../README.md#step-1--quickstart-stand-up-the-database-15-min). Then make a scratch folder for a Markdown note and run the existing importer.
+
+```bash
+demo_vault="$(mktemp -d)"
+mkdir "$demo_vault/dispatch-demo"
+cat > "$demo_vault/dispatch-demo/pilot-cart.md" <<'NOTE'
+---
+title: Field Sensor Dispatch Note
+visibility: content
+---
+The pilot cart uses a teal bicycle bell as its dispatch signal.
+Ring it once to authorize the cart to leave the staging area.
+NOTE
+OBSIDIAN_VAULT="$demo_vault" ./.venv/bin/python scripts/obsidian.py
+```
+
+Start the UI on loopback with bearer auth. On macOS, this copies the newly
+generated UI token to your clipboard for the browser sign-in.
+
+```bash
+export UI_AUTH_TOKEN="$(./.venv/bin/python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+printf '%s' "$UI_AUTH_TOKEN" | pbcopy
+UI_ENABLED=1 MCP_READONLY=1 KEEP_WARM=0 \
+  MCP_AUTH_TOKEN="$(./.venv/bin/python -c 'import secrets; print(secrets.token_urlsafe(32))')" \
+  ./.venv/bin/python -m uvicorn mcp_http:app --app-dir oracle/agent --host 127.0.0.1 --port 8000
+```
+
+Open [Second Brain Search](http://127.0.0.1:8000/#search), enter the token, and
+search for **What sound signals that the pilot cart can leave the staging area?**
+Open **Field Sensor Dispatch Note** to read the original. The importer writes
+the note, and Oracle runs hybrid retrieval for the browser. To ask a question
+and resume a research conversation in LangGraph, use the
+[research CLI](../README.md#resume-research-with-langchain-and-langgraph).
+
+## Deploy to Fly
 
 Env (fail-closed): `UI_ENABLED=1` turns it on; `UI_AUTH_TOKEN` (≥32 chars) gates `/api/*`;
 `UI_PUBLIC_READ=1` is the explicit anonymous-read escape hatch for a public showcase.

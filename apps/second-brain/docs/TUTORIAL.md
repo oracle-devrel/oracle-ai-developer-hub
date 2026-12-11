@@ -98,7 +98,7 @@ mkdir -p exports/youtube
 Then the research agent (add `ANTHROPIC_API_KEY=...` to `oracle/.env` first):
 
 ```bash
-cd oracle/agent && ../../.venv/bin/python demo_research.py
+./.venv/bin/python oracle/agent/ask.py
 ```
 
 ![The research agent answering from your own content, citing your videos, and recording the run to agent_memory](images/agent-answer.png)
@@ -109,7 +109,8 @@ cd oracle/agent && ../../.venv/bin/python demo_research.py
 > for you — extracted automatically from each exchange by an LLM, retrieved with hybrid
 > (lexical + vector) search, stored as plain `brain_*` tables. That's the honest
 > recommendation: maintained and benchmarked, so this layer never needs your gardening.
-> `MEMORY_BACKEND=custom` switches to the **learning track** — the same layer as hand-built
+> In the classic CLI (`ask.py --engine classic`), `MEMORY_BACKEND=custom` selects the
+> **learning track** — the same layer as hand-built
 > tables (`semantic_memory`, `conversations`) you can read with SQL, the way Oracle's
 > DeepLearning.AI course teaches it — and it's also the **fully-local path**: the package's
 > extraction fails silently on small local models, so with `LLM_PROVIDER=ollama` the repo

@@ -1,6 +1,9 @@
 anthropic>=0.40
-oracledb>=2.0
-oracleagentmemory>=26.6.0   # Oracle AI Agent Memory — the default memory backend (oamp_memory.py)
+oracledb==4.0.2             # tested with OracleEmbeddings CLOB collections and Agent Memory
+oracleagentmemory==26.8.1   # Oracle AI Agent Memory — the default memory backend (oamp_memory.py)
+langchain-oracledb==1.4.0
+langgraph==1.2.0
+langgraph-oracledb==1.0.1
 python-dotenv>=1.0
 fastmcp==3.4.10              # pinned to match deploy/requirements.txt — the OAuth allowlist wraps a fastmcp-internal seam; re-test tests/test_brain.py auth cases after any bump
 notion-client>=2.0          # scripts/notion.py + content_ops loader

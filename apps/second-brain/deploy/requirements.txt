@@ -2,8 +2,8 @@
 # (an internal seam) — an unpinned fastmcp upgrade could keep auth "working" while silently
 # bypassing the allowlist. Bump versions deliberately and re-test the allowlist (a denied login
 # must stay denied) after any upgrade.
-oracledb==4.0.1
-oracleagentmemory==26.6.0
+oracledb==4.0.2
+oracleagentmemory==26.8.1
 fastmcp==3.4.10
 python-dotenv==1.2.2
 uvicorn==0.49.0

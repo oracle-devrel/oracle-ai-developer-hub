@@ -18,6 +18,8 @@ The system has the following features:
 - Support for local, agentic workflows using `gemma3:270m` via Ollama
 - Optimized for speed with Ollama integration
 - Optional Chain of Thought (CoT) reasoning for more detailed and structured responses
+- Oracle AI Agent Memory (`oracleagentmemory`): one memory thread per A2A task, planner recall of prior tasks
+- Optional LangGraph CoT variant (`langgraph-oracledb`): Planner/Researcher/Reasoner/Synthesizer as a `StateGraph` checkpointed in Oracle AI Database
 
 <img src="img/gradio_1.png" alt="Gradio Interface" width="80%">
 
@@ -1177,6 +1179,58 @@ curl -X GET http://localhost:8000/agent_card
 # Test basic functionality
 python -c "from a2a_models import A2ARequest; print('A2A models working')"
 ```
+
+## 4. Agent Memory and the LangGraph CoT variant
+
+Two optional layers sit on top of the classic flow. Both degrade gracefully:
+if a package is missing or Oracle AI Database is unreachable, the app keeps
+working exactly as before. A2A remains the external protocol either way.
+
+### Oracle AI Agent Memory (`oracleagentmemory`)
+
+`src/agent_memory.py` records **one memory thread per A2A task**
+(`task_id` from `document.query` / `agent.query`, or generated): the user
+query, the planner/reasoner turns and the final answer are stored with
+`thread.add_messages(...)`, plus a short fact via `thread.add_memory(...)`.
+Before planning, the planner recalls prior tasks for the same `user_id`:
+
+```python
+from oracleagentmemory.apis.searchscope import SearchScope
+results = memory.search(query, scope=SearchScope(user_id=user_id))
+```
+
+This augments the raw-SQL `OraDBEventLogger` (which stays as the audit
+trail) with semantic recall. Enabled by default when `oracleagentmemory`
+is installed and the Oracle DB config in `config.yaml` works; set
+`AGENTIC_RAG_AGENT_MEMORY=0` to disable. Embeddings use the in-database
+`ALL_MINILM_L12_V2` model via `langchain-oracledb` when loaded, otherwise a
+deterministic local hashing fallback (load the model with
+`python -m src.load_model` for production recall). No LLM extraction is
+used, so no extra model or API key is required. Responses gain additive
+`task_id` / `memory_thread_id` / `recalled_memories` fields.
+
+### LangGraph variant (`langgraph` + `langgraph-oracledb`)
+
+`src/cot_graph.py` expresses the same four CoT agents as a LangGraph
+`StateGraph` (`planner -> researcher -> reasoner -> synthesizer`), compiled
+with an `OracleSaver` checkpointer and an `OracleStore` for cross-thread
+task records, both in Oracle AI Database. A run is checkpointed under its
+A2A `task_id`, so it can resume after a crash or pause:
+
+```python
+from langgraph_oracledb.checkpoint.oracle import OracleSaver
+from langgraph_oracledb.store.oracle import OracleStore
+graph = build_cot_graph(agents, checkpointer=OracleSaver(conn), store=OracleStore(conn))
+graph.invoke(state, config={"configurable": {"thread_id": task_id}})
+```
+
+Enable with `AGENTIC_RAG_LANGGRAPH=1`, `LocalRAGAgent(use_langgraph=True)`,
+or per request (`use_langgraph` in `POST /query` and A2A `document.query`
+params). The classic imperative CoT flow remains the default and is the
+automatic fallback if LangGraph or the database is unavailable; responses
+report which path ran in the `orchestration` field (`"classic"` or
+`"langgraph"`).
+
 
 ## Contributing
 

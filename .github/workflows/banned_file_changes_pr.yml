@@ -58,7 +58,7 @@ jobs:
           fi
 
       - name: Comment on banned file changes
-        if: steps.detect.outputs.banned == 'true' && !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)
+        if: steps.detect.outputs.banned == 'true' && github.event.pull_request.author_association != 'OWNER' && github.event.pull_request.author_association != 'MEMBER' && github.event.pull_request.author_association != 'COLLABORATOR'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -76,7 +76,7 @@ jobs:
           gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file banned_files_comment.md
 
       - name: Halt pipeline on banned file changes
-        if: steps.detect.outputs.banned == 'true' && !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)
+        if: steps.detect.outputs.banned == 'true' && github.event.pull_request.author_association != 'OWNER' && github.event.pull_request.author_association != 'MEMBER' && github.event.pull_request.author_association != 'COLLABORATOR'
         run: |
           echo "::error::Banned files were modified. See the pull request comment for details."
           exit 1

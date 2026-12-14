@@ -106,10 +106,22 @@ except ImportError:
     ollama_available = False
     print("\nOllama not installed. You can install it with: pip install ollama")
 
+# Oracle AI Agent Memory: one thread per A2A task, augmenting the event
+# logger. Optional -- build_agent_memory() returns None when disabled
+# (AGENTIC_RAG_AGENT_MEMORY=0), uninstalled, or the DB is unreachable.
+try:
+    from .agent_memory import build_agent_memory
+
+    agent_memory = build_agent_memory()
+except Exception as e:
+    print(f"⚠️ Agent Memory disabled: {e}")
+    agent_memory = None
+
 # Initialize RAG agent - using Ollama with gemma3:270m (default)
 try:
     print("\nInitializing Local RAG Agent with gemma3:270m...")
-    rag_agent = LocalRAGAgent(vector_store=vector_store, model_name="gemma3:270m")
+    rag_agent = LocalRAGAgent(vector_store=vector_store, model_name="gemma3:270m",
+                              agent_memory=agent_memory if agent_memory is not None else False)
     print("Successfully initialized Local RAG Agent.")
 except Exception as e:
     print(f"\nFailed to initialize Local RAG Agent: {str(e)}")
@@ -119,7 +131,7 @@ except Exception as e:
 
 # Initialize A2A handler
 print("\nInitializing A2A Protocol handler...")
-a2a_handler = A2AHandler(rag_agent, vector_store, event_logger=event_logger if EVENT_LOGGING_ENABLED else None)
+a2a_handler = A2AHandler(rag_agent, vector_store, event_logger=event_logger if EVENT_LOGGING_ENABLED else None, agent_memory=agent_memory)
 print("A2A Protocol handler initialized successfully.")
 
 # Initialize Reasoning Ensemble for OpenAI-compatible API
@@ -193,7 +205,7 @@ def on_model_change(new_model_name: str):
 
     # Reinitialize local agent
     try:
-        rag_agent = LocalRAGAgent(vector_store=vector_store, model_name=new_model_name)
+        rag_agent = LocalRAGAgent(vector_store=vector_store, model_name=new_model_name, agent_memory=agent_memory if agent_memory is not None else False)
         print(f"✅ Local RAG Agent updated to {new_model_name}")
     except Exception as e:
         print(f"⚠️ Failed to update Local RAG Agent: {str(e)}")
@@ -217,6 +229,9 @@ class QueryRequest(BaseModel):
     query: str
     use_cot: bool = False
     model: Optional[str] = None  # Allow specifying model in the request
+    task_id: Optional[str] = None  # A2A task id -> Agent Memory thread / checkpoint
+    user_id: Optional[str] = None  # Agent Memory recall scope
+    use_langgraph: Optional[bool] = None  # LangGraph CoT variant (OracleSaver)
 
 class QueryResponse(BaseModel):
     answer: str
@@ -310,17 +325,19 @@ async def query(request: QueryRequest):
             # Check if model name starts with ollama: prefix, if not add it for logging/handling purposes if needed
             # but LocalRAGAgent handles it.
             # Just instantiate LocalRAGAgent
-            rag_agent = LocalRAGAgent(vector_store=vector_store, model_name=request.model, use_cot=request.use_cot)
+            rag_agent = LocalRAGAgent(vector_store=vector_store, model_name=request.model, use_cot=request.use_cot, agent_memory=agent_memory if agent_memory is not None else False)
             model_type = "ollama"
         else:
             # Use default local model initialized globally
             # But we need to handle use_cot per request, so re-init might be needed or update prop
             # LocalRAGAgent is stateful regarding use_cot? Yes in _process_query logic.
             # But here we are re-instantiating.
-            rag_agent = LocalRAGAgent(vector_store=vector_store, model_name="gemma3:270m", use_cot=request.use_cot)
+            rag_agent = LocalRAGAgent(vector_store=vector_store, model_name="gemma3:270m", use_cot=request.use_cot, agent_memory=agent_memory if agent_memory is not None else False)
             model_type = "ollama"
             
-        response = rag_agent.process_query(request.query)
+        if request.use_langgraph is not None:
+            rag_agent.use_langgraph = request.use_langgraph
+        response = rag_agent.process_query(request.query, task_id=request.task_id, user_id=request.user_id)
         
         processing_time = (time.time() - start_time) * 1000  # Convert to ms
         

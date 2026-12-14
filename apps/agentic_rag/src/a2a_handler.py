@@ -20,11 +20,17 @@ logger = logging.getLogger(__name__)
 class A2AHandler:
     '''Handler for A2A protocol requests'''
 
-    def __init__(self, rag_agent, vector_store, event_logger=None):
-        '''Initialize A2A handler with RAG agent and dependencies'''
+    def __init__(self, rag_agent, vector_store, event_logger=None, agent_memory=None):
+        '''Initialize A2A handler with RAG agent and dependencies.
+
+        ``agent_memory`` (src.agent_memory.AgentMemory) augments the raw-SQL
+        event logger: one Oracle AI Agent Memory thread per A2A task.
+        When omitted, the RAG agent's own memory (if any) is used.
+        '''
         self.rag_agent = rag_agent
         self.vector_store = vector_store
         self.event_logger = event_logger
+        self.agent_memory = agent_memory
         self.task_manager = TaskManager()
         self.agent_registry = AgentRegistry()
         self.agent_endpoints = self._load_agent_endpoints()
@@ -172,21 +178,45 @@ class A2AHandler:
             collection = params.get('collection', None)
             use_cot = params.get('use_cot', False)
             max_results = params.get('max_results', 3)
+            # One Agent Memory thread + LangGraph checkpoint per A2A task.
+            import uuid
+
+            task_id = params.get('task_id') or f"task-{uuid.uuid4().hex[:12]}"
+            user_id = params.get('user_id')
+            use_langgraph = params.get('use_langgraph')
 
             if not query:
                 return {'error': 'Query is required'}
 
-            result = await self.rag_agent.query(
-                query,
-                collection=collection,
-                use_cot=use_cot,
-                max_results=max_results,
-            )
+            try:
+                result = await self.rag_agent.query(
+                    query,
+                    collection=collection,
+                    use_cot=use_cot,
+                    max_results=max_results,
+                    task_id=task_id,
+                    user_id=user_id,
+                    use_langgraph=use_langgraph,
+                )
+            except TypeError:
+                # Older/custom rag_agent without task/memory parameters.
+                result = await self.rag_agent.query(
+                    query, collection=collection, use_cot=use_cot,
+                    max_results=max_results,
+                )
+                memory = self.agent_memory or getattr(self.rag_agent, 'agent_memory', None)
+                if memory is not None and isinstance(result, dict):
+                    thread_id = memory.record_task(
+                        task_id, query, str(result.get('answer', '')), user_id=user_id
+                    )
+                    if thread_id:
+                        result['memory_thread_id'] = thread_id
             duration_ms = (time.time() - start_time) * 1000
             logger.info(f'Document query completed in {duration_ms:.0f}ms')
 
             if isinstance(result, dict):
                 result['duration_ms'] = duration_ms
+                result.setdefault('task_id', task_id)
                 return result
 
             return {
@@ -293,6 +323,15 @@ class A2AHandler:
                 context_str = '\n'.join(str(c) for c in context)
                 user_prompt += f'\n\nContext:\n{context_str}'
 
+            # Planner recalls prior tasks for this user from Agent Memory.
+            memory = self.agent_memory or getattr(self.rag_agent, 'agent_memory', None)
+            if memory is not None and 'planner' in agent_id:
+                recalled = memory.recall(query, user_id=params.get('user_id'))
+                if recalled:
+                    user_prompt += '\n\nRecalled from prior tasks:\n' + '\n'.join(
+                        f'- {m}' for m in recalled
+                    )
+
             # Call Ollama API
             model = self._load_specialized_agent_model()
             loop = asyncio.get_event_loop()
@@ -315,12 +354,27 @@ class A2AHandler:
                     status='success',
                 )
 
+            # Augment the event log with an Agent Memory thread per task.
+            memory = self.agent_memory or getattr(self.rag_agent, 'agent_memory', None)
+            memory_thread_id = None
+            if memory is not None:
+                memory_thread_id = memory.record_task(
+                    params.get('task_id'),
+                    query,
+                    response_text,
+                    user_id=params.get('user_id'),
+                    turns=[{'agent': agent_id, 'content': response_text}],
+                )
+
             # Build response with agent-type-specific keys for frontend compatibility
             result_data = {
                 'response': response_text,
                 'agent_id': agent_id,
                 'duration_ms': duration_ms,
             }
+            if memory_thread_id:
+                result_data['memory_thread_id'] = memory_thread_id
+                result_data['task_id'] = memory_thread_id
             # Map response into the keys the Gradio frontend expects per agent role
             if 'planner' in agent_id:
                 result_data['plan'] = response_text

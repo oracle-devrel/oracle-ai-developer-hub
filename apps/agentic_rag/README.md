@@ -1,6 +1,6 @@
 # Agentic RAG System
 
-> **Companion notebook:** [agentic_rag_langchain_oracledb_demo.ipynb](../../notebooks/agentic_rag_langchain_oracledb_demo.ipynb) — multi-agent RAG with langchain-oracledb (`OracleVS`, `OracleEmbeddings`, `OracleTextSplitter`) and CoT agents, the notebook version of this app. Background article: [Build a Scalable Multi Agent RAG system with A2A Protocol and LangChain](https://blogs.oracle.com/developers/build-a-scalable-multi-agent-rag-system-with-a2a-protocol-and-langchain).
+> Background article: [Build a Scalable Multi Agent RAG system with A2A Protocol and LangChain](https://blogs.oracle.com/developers/build-a-scalable-multi-agent-rag-system-with-a2a-protocol-and-langchain) — this app (`apps/agentic_rag`) is the code behind it.
 
 ## Introduction
 

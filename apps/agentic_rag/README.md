@@ -1,5 +1,7 @@
 # Agentic RAG System
 
+> **Companion notebook:** [agentic_rag_langchain_oracledb_demo.ipynb](../../notebooks/agentic_rag_langchain_oracledb_demo.ipynb) — multi-agent RAG with langchain-oracledb (`OracleVS`, `OracleEmbeddings`, `OracleTextSplitter`) and CoT agents, the notebook version of this app. Background article: [Build a Scalable Multi Agent RAG system with A2A Protocol and LangChain](https://blogs.oracle.com/developers/build-a-scalable-multi-agent-rag-system-with-a2a-protocol-and-langchain).
+
 ## Introduction
 
 An intelligent RAG (Retrieval Augmented Generation) system that uses an LLM agent to make decisions about information retrieval and response generation. The system processes PDF documents and can intelligently decide which knowledge base to query based on the user's question.

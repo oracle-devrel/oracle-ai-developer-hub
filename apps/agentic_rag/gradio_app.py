@@ -697,6 +697,42 @@ def test_individual_task() -> str:
     return test_a2a_task_create("individual_test", '{"description": "Individual test task", "test_type": "quick"}')
 
 # A2A Chat Interface Functions
+A2A_CHAT_USER_ID = "agentic-rag-user"  # same default identity the backend uses for Agent Memory
+
+# Fallback agent ids, used only when agent.discover fails or returns no card for a role
+A2A_DEFAULT_AGENT_IDS = {
+    "planner": "planner_agent_v1",
+    "researcher": "researcher_agent_v1",
+    "reasoner": "reasoner_agent_v1",
+    "synthesizer": "synthesizer_agent_v1",
+}
+
+def discover_a2a_agent(role: str, client=None):
+    """Discover the agent for a CoT role (planner, researcher, reasoner, synthesizer) via agent.discover.
+
+    Returns (agent_id, display_name, note). The *_v1 card is preferred; if discovery fails
+    or no card matches the role, the hard-coded *_v1 id is returned with an explanatory note.
+    """
+    client = client or a2a_client
+    fallback_id = A2A_DEFAULT_AGENT_IDS[role]
+    response = client.make_request("agent.discover", {}, f"discover-{role}-{int(time.time())}")
+    error = response.get("error")
+    result = response.get("result") or {}
+    if not error and isinstance(result, dict) and result.get("error"):
+        error = result["error"]
+    if error:
+        message = error.get("message", error) if isinstance(error, dict) else error
+        return fallback_id, fallback_id, f"discovery failed ({message}), using default `{fallback_id}`"
+
+    cards = [
+        card for card in result.get("agents", [])
+        if isinstance(card, dict) and str(card.get("agent_id", "")).startswith(f"{role}_agent")
+    ]
+    if not cards:
+        return fallback_id, fallback_id, f"no {role} agent discovered, using default `{fallback_id}`"
+    card = next((c for c in cards if str(c["agent_id"]).endswith("_v1")), cards[0])
+    return card["agent_id"], card.get("name") or card["agent_id"], None
+
 def a2a_chat(message: str, history, agent_type: str, use_cot: bool, collection: str):
     """Process chat message using A2A protocol with distributed specialized agents for CoT"""
     try:
@@ -739,16 +775,16 @@ def a2a_chat(message: str, history, agent_type: str, use_cot: bool, collection: 
             start_msg = f"🏁 **Starting new A2A task...**\nTarget Query: {message}\nTask ID: `{task_id}`"
             append_msg("assistant", start_msg)
             yield sanitize_history(current_history)
-            time.sleep(0.5)
 
             # Step 1: Planning
-            append_msg("assistant", "🔍 **Orchestrator**: Discovering Planner Agents...", is_intermediate=True)
+            append_msg("assistant", "🔍 **Orchestrator**: Discovering Planner Agents (`agent.discover`)...", is_intermediate=True)
             yield sanitize_history(current_history)
-            time.sleep(1)
-            
-            append_msg("assistant", "✅ Selected: **Planner A (v1.0)**", is_intermediate=True)
+
+            planner_id, planner_name, planner_note = discover_a2a_agent("planner")
+            if planner_note:
+                append_msg("assistant", f"⚠️ {planner_note}", is_intermediate=True)
+            append_msg("assistant", f"✅ Selected: **{planner_name}** (`{planner_id}`)", is_intermediate=True)
             yield sanitize_history(current_history)
-            time.sleep(0.5)
 
             print("\n1️⃣ Calling Planner Agent...")
             max_retries = 5
@@ -759,9 +795,11 @@ def a2a_chat(message: str, history, agent_type: str, use_cot: bool, collection: 
                 planner_response = a2a_client.make_request(
                     "agent.query",
                     {
-                        "agent_id": "planner_agent_v1",
+                        "agent_id": planner_id,
                         "query": message,
-                        "context": []
+                        "context": [],
+                        "task_id": task_id,
+                        "user_id": A2A_CHAT_USER_ID
                     },
                     f"planner-{int(time.time())}-{attempt}"
                 )
@@ -785,17 +823,32 @@ def a2a_chat(message: str, history, agent_type: str, use_cot: bool, collection: 
                     break
             
             # Format Plan
-            plan_display = f"📋 **Planner A (v1.0)**: Decomposing task into sub-steps...\n\n"
+            plan_display = f"📋 **{planner_name}**: Decomposing task into sub-steps...\n\n"
             for step in steps:
                 plan_display += f"- {step}\n"
             
             append_msg("assistant", plan_display, is_intermediate=True)
             yield sanitize_history(current_history)
-            time.sleep(1)
-            
+
             # Collect reasoning steps
             reasoning_steps = []
             all_context = []
+
+            # Discover the Researcher and Reasoner once; they are reused for every step
+            append_msg("assistant", "🔍 **Orchestrator**: Discovering Researcher and Reasoner Agents (`agent.discover`)...", is_intermediate=True)
+            yield sanitize_history(current_history)
+            researcher_id, researcher_name, researcher_note = discover_a2a_agent("researcher")
+            reasoner_id, reasoner_name, reasoner_note = discover_a2a_agent("reasoner")
+            for note in (researcher_note, reasoner_note):
+                if note:
+                    append_msg("assistant", f"⚠️ {note}", is_intermediate=True)
+            append_msg(
+                "assistant",
+                f"✅ Selected: **{researcher_name}** (`{researcher_id}`) searching **{collection}** ({a2a_collection}); "
+                f"**{reasoner_name}** (`{reasoner_id}`)",
+                is_intermediate=True,
+            )
+            yield sanitize_history(current_history)
             
             # Process each step: Research → Reason
             for i, step in enumerate(steps[:4], 1):  # Limit to 4 steps
@@ -803,26 +856,20 @@ def a2a_chat(message: str, history, agent_type: str, use_cot: bool, collection: 
                     continue
                 
                 # Step 2: Research
-                append_msg("assistant", "🔍 **Orchestrator**: Discovering Researcher Agents...", is_intermediate=True)
+                researcher_label = f"{researcher_name} [{collection}]"
+                append_msg("assistant", f"🔬 **{researcher_label}** (`{researcher_id}`): Gathering information regarding: *{step}*...", is_intermediate=True)
                 yield sanitize_history(current_history)
-                time.sleep(1)
-                
-                selected_researcher = "Researcher A (Web)" if collection == "Web Knowledge Base" else "Researcher B (PDF/Vector)"
-                append_msg("assistant", f"✅ Selected: **{selected_researcher}**", is_intermediate=True)
-                yield sanitize_history(current_history)
-                time.sleep(0.5)
-                
-                append_msg("assistant", f"🔬 **{selected_researcher}**: Gathering information regarding: *{step}*...", is_intermediate=True)
-                yield sanitize_history(current_history)
-                time.sleep(1)
 
                 researcher_response = a2a_client.make_request(
                     "agent.query",
                     {
-                        "agent_id": "researcher_agent_v1",
+                        "agent_id": researcher_id,
                         "query": message,
                         "step": step,
-                        "context": []
+                        "context": [],
+                        "collection": a2a_collection,
+                        "task_id": task_id,
+                        "user_id": A2A_CHAT_USER_ID
                     },
                     f"researcher-{i}-{int(time.time())}"
                 )
@@ -845,28 +892,20 @@ def a2a_chat(message: str, history, agent_type: str, use_cot: bool, collection: 
                 
                 append_msg("assistant", vector_msg, is_intermediate=True)
                 yield sanitize_history(current_history)
-                time.sleep(1.5)
 
                 # Step 3: Reason
-                append_msg("assistant", "🔍 **Orchestrator**: Discovering Reasoner Agents...", is_intermediate=True)
+                append_msg("assistant", f"🧠 **{reasoner_name}** (`{reasoner_id}`): Analyzing findings...", is_intermediate=True)
                 yield sanitize_history(current_history)
-                time.sleep(1)
-                
-                append_msg("assistant", "✅ Selected: **Reasoner A (DeepThink)**", is_intermediate=True)
-                yield sanitize_history(current_history)
-                time.sleep(0.5)
-
-                append_msg("assistant", f"🧠 **Reasoner A (DeepThink)**: Analyzing findings...", is_intermediate=True)
-                yield sanitize_history(current_history)
-                time.sleep(1)
 
                 reasoner_response = a2a_client.make_request(
                     "agent.query",
                     {
-                        "agent_id": "reasoner_agent_v1",
+                        "agent_id": reasoner_id,
                         "query": message,
                         "step": step,
-                        "context": findings
+                        "context": findings,
+                        "task_id": task_id,
+                        "user_id": A2A_CHAT_USER_ID
                     },
                     f"reasoner-{i}-{int(time.time())}"
                 )
@@ -881,25 +920,27 @@ def a2a_chat(message: str, history, agent_type: str, use_cot: bool, collection: 
                 # yield sanitize_history(current_history)
             
             # Step 4: Synthesize
-            append_msg("assistant", "🔍 **Orchestrator**: Discovering Synthesizer Agents...", is_intermediate=True)
+            append_msg("assistant", "🔍 **Orchestrator**: Discovering Synthesizer Agents (`agent.discover`)...", is_intermediate=True)
             yield sanitize_history(current_history)
-            time.sleep(1)
-            
-            append_msg("assistant", "✅ Selected: **Synthesizer A (Creative)**", is_intermediate=True)
+
+            synthesizer_id, synthesizer_name, synthesizer_note = discover_a2a_agent("synthesizer")
+            if synthesizer_note:
+                append_msg("assistant", f"⚠️ {synthesizer_note}", is_intermediate=True)
+            append_msg("assistant", f"✅ Selected: **{synthesizer_name}** (`{synthesizer_id}`)", is_intermediate=True)
             yield sanitize_history(current_history)
-            time.sleep(0.5)
-            
-            append_msg("assistant", "✍️ **Synthesizer A (Creative)**: Compiling final response...", is_intermediate=True)
+
+            append_msg("assistant", f"✍️ **{synthesizer_name}**: Compiling final response...", is_intermediate=True)
             yield sanitize_history(current_history)
-            time.sleep(1.5)
-            
+
             synthesizer_response = a2a_client.make_request(
                 "agent.query",
                 {
-                    "agent_id": "synthesizer_agent_v1",
+                    "agent_id": synthesizer_id,
                     "query": message,
                     "reasoning_steps": reasoning_steps,
-                    "context": all_context
+                    "context": all_context,
+                    "task_id": task_id,
+                    "user_id": A2A_CHAT_USER_ID
                 },
                 f"synthesizer-{int(time.time())}"
             )
@@ -1143,10 +1184,10 @@ def create_interface():
                 with gr.Tab("Researchers"):
                     with gr.Row():
                         with gr.Column():
-                            gr.Markdown("#### Researcher A (Web)")
+                            gr.Markdown("#### Researcher A (v1.0)")
                             gr.JSON(value=all_cards.get("researcher_agent_v1", {}))
                         with gr.Column():
-                            gr.Markdown("#### Researcher B (Vector)")
+                            gr.Markdown("#### Researcher B (v2)")
                             gr.JSON(value=all_cards.get("researcher_agent_v2", {}))
                 with gr.Tab("Reasoners"):
                     with gr.Row():

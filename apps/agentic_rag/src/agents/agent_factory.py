@@ -3,7 +3,10 @@ from pydantic import BaseModel, Field
 from langchain_core.prompts import ChatPromptTemplate
 import logging
 import warnings
-from transformers import logging as transformers_logging
+try:
+    from transformers import logging as transformers_logging
+except ImportError:  # only used to quiet HF warnings; not needed for the agents
+    transformers_logging = None
 
 # Configure logging
 logging.basicConfig(
@@ -14,8 +17,23 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 # Suppress specific transformers warnings
-transformers_logging.set_verbosity_error()
+if transformers_logging is not None:
+    transformers_logging.set_verbosity_error()
 warnings.filterwarnings("ignore", message="Setting `pad_token_id` to `eos_token_id`")
+
+def normalize_findings(step_research: Any) -> List[Dict[str, Any]]:
+    """Normalise ResearchAgent output to a list of finding dicts.
+
+    ``ResearchAgent.research`` returns a list of ``{"content", "metadata"}``
+    items; a legacy ``{"findings": [...]}`` dict is also accepted. Both the
+    classic and the LangGraph CoT flows use this one convention.
+    """
+    if isinstance(step_research, dict):
+        return step_research.get("findings", []) or []
+    if isinstance(step_research, list):
+        return step_research
+    return []
+
 
 class Agent(BaseModel):
     """Base agent class with common properties"""
@@ -109,10 +127,11 @@ class ResearchAgent(Agent):
         
         # Query all collections
         pdf_results = self.vector_store.query_pdf_collection(query)
+        web_results = self.vector_store.query_web_collection(query)
         repo_results = self.vector_store.query_repo_collection(query)
         
         # Combine results
-        all_results = pdf_results + repo_results
+        all_results = pdf_results + web_results + repo_results
         logger.info(f"Found {len(all_results)} relevant documents")
         
         if not all_results:

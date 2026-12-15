@@ -237,6 +237,13 @@ class QueryResponse(BaseModel):
     answer: str
     reasoning: Optional[str] = None
     context: List[dict]
+    reasoning_steps: Optional[List[str]] = None
+    plan: Optional[str] = None
+    task_id: Optional[str] = None
+    memory_thread_id: Optional[str] = None
+    recalled_memories: Optional[List[str]] = None
+    orchestration: Optional[str] = None  # "classic" | "langgraph"
+    checkpoint_backend: Optional[str] = None  # "oracle" | "memory" (LangGraph only)
 
 @app.post("/upload/pdf")
 async def upload_pdf(file: UploadFile = File(...)):
@@ -338,6 +345,14 @@ async def query(request: QueryRequest):
         if request.use_langgraph is not None:
             rag_agent.use_langgraph = request.use_langgraph
         response = rag_agent.process_query(request.query, task_id=request.task_id, user_id=request.user_id)
+        if isinstance(response, dict):
+            response = dict(response)
+            steps = response.get("reasoning_steps")
+            if steps and not response.get("reasoning"):
+                response["reasoning"] = "\n\n".join(str(step) for step in steps)
+            response["task_id"] = (
+                response.get("task_id") or response.get("thread_id") or request.task_id
+            )
         
         processing_time = (time.time() - start_time) * 1000  # Convert to ms
         

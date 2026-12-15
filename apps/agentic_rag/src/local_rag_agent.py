@@ -1,6 +1,6 @@
 from typing import List, Dict, Any
 from .store import VectorStore
-from .agents.agent_factory import create_agents
+from .agents.agent_factory import create_agents, normalize_findings
 import argparse
 import logging
 import time
@@ -490,16 +490,15 @@ class LocalRAGAgent:
                         continue
                     try:
                         step_research = self.agents["researcher"].research(query, step)
-                        # Extract findings from research result
-                        findings = step_research.get("findings", []) if isinstance(step_research, dict) else []
+                        findings = normalize_findings(step_research)
                         research_results.append({"step": step, "findings": findings})
-                        
+
                         # Log which sources were used for this step
-                        try:
-                            source_indices = [context.index(finding) + 1 for finding in findings if finding in context]
-                            logger.info(f"Research for step: {step}\nUsing sources: {source_indices}")
-                        except ValueError as ve:
-                            logger.warning(f"Could not find some findings in initial context: {str(ve)}")
+                        sources = [
+                            (finding.get("metadata") or {}).get("source", "unknown")
+                            for finding in findings if isinstance(finding, dict)
+                        ]
+                        logger.info(f"Research for step: {step}\nUsing sources: {sources}")
                     except Exception as e:
                         logger.error(f"Error during research for step '{step}': {str(e)}")
                         research_results.append({"step": step, "findings": []})

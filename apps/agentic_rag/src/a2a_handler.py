@@ -68,11 +68,17 @@ class A2AHandler:
                     with open(config_path, "r") as f:
                         config = yaml.safe_load(f)
                     if config:
+                        # Documented form (config_example.yaml) first:
+                        #   AGENT_ENDPOINTS: {planner_url: ..., researcher_url: ...}
+                        # then the legacy flat keys (PLANNER_URL, ...).
+                        nested = config.get('AGENT_ENDPOINTS') or {}
+                        if not isinstance(nested, dict):
+                            nested = {}
                         return {
-                            'planner_url': config.get('PLANNER_URL', default_url),
-                            'researcher_url': config.get('RESEARCHER_URL', default_url),
-                            'reasoner_url': config.get('REASONER_URL', default_url),
-                            'synthesizer_url': config.get('SYNTHESIZER_URL', default_url),
+                            f'{name}_url': nested.get(f'{name}_url')
+                            or config.get(f'{name.upper()}_URL')
+                            or default_url
+                            for name in ('planner', 'researcher', 'reasoner', 'synthesizer')
                         }
         except Exception as e:
             logger.warning(f'Failed to load agent endpoints from config: {e}')
@@ -383,10 +389,19 @@ class A2AHandler:
                 # Query vector store for actual findings
                 try:
                     search_query = step if step else query
-                    # OraDBVectorStore has no generic .query(); default to the PDF collection
+                    # OraDBVectorStore has no generic .query(): dispatch on the
+                    # requested collection (default PDF; "General" = no retrieval).
+                    collection = params.get('collection') or 'PDF'
+                    query_method = {
+                        'PDF': 'query_pdf_collection',
+                        'Web': 'query_web_collection',
+                        'Repository': 'query_repo_collection',
+                    }.get(collection)
+                    if collection != 'General' and query_method is None:
+                        raise ValueError(f'Unknown collection {collection!r}')
                     vs_results = (
-                        self.vector_store.query_pdf_collection(search_query, n_results=3)
-                        if self.vector_store else []
+                        getattr(self.vector_store, query_method)(search_query, n_results=3)
+                        if self.vector_store and query_method else []
                     )
                     findings = []
                     for doc in vs_results:

@@ -41,15 +41,6 @@ class CotState(TypedDict, total=False):
     answer: str
 
 
-def _findings(step_research: Any) -> List[Dict[str, Any]]:
-    """Normalise ResearchAgent output (list of findings, or legacy dict)."""
-    if isinstance(step_research, dict):
-        return step_research.get("findings", []) or []
-    if isinstance(step_research, list):
-        return step_research
-    return []
-
-
 def build_cot_graph(agents: Dict[str, Any], checkpointer=None, store=None):
     """Compile Planner -> Researcher -> Reasoner -> Synthesizer as a StateGraph.
 
@@ -57,6 +48,8 @@ def build_cot_graph(agents: Dict[str, Any], checkpointer=None, store=None):
     langgraph is not installed; callers degrade to the classic path.
     """
     from langgraph.graph import END, START, StateGraph
+
+    from .agents.agent_factory import normalize_findings
 
     def planner(state: CotState) -> CotState:
         context = list(state.get("context") or [])
@@ -75,7 +68,7 @@ def build_cot_graph(agents: Dict[str, Any], checkpointer=None, store=None):
             findings: List[Dict[str, Any]] = []
             if researcher_agent is not None and state.get("context"):
                 try:
-                    findings = _findings(researcher_agent.research(state["query"], step))
+                    findings = normalize_findings(researcher_agent.research(state["query"], step))
                 except Exception as exc:
                     logger.warning("LangGraph researcher step failed: %s", exc)
             results.append({"step": step, "findings": findings})
@@ -163,6 +156,9 @@ def run_cot_graph(
     user_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Run the CoT graph for one task; checkpointed under ``thread_id``."""
+    # "oracle" only for a real OracleSaver; any other saver (or the MemorySaver
+    # fallback below) is not durable across restarts.
+    checkpoint_backend = "oracle" if type(checkpointer).__name__ == "OracleSaver" else "memory"
     if checkpointer is None:
         try:
             from langgraph.checkpoint.memory import MemorySaver
@@ -192,5 +188,6 @@ def run_cot_graph(
         "context": context,
         "plan": final.get("plan", ""),
         "orchestration": "langgraph",
+        "checkpoint_backend": checkpoint_backend,
         "thread_id": thread_id,
     }

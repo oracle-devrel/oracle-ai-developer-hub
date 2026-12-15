@@ -4,19 +4,19 @@
 
 ## Introduction
 
-An intelligent RAG (Retrieval Augmented Generation) system that uses an LLM agent to make decisions about information retrieval and response generation. The system processes PDF documents and can intelligently decide which knowledge base to query based on the user's question.
+An intelligent RAG (Retrieval Augmented Generation) system that uses an LLM agent to make decisions about information retrieval and response generation. The system processes PDF documents, web pages and code repositories, and answers questions from the knowledge base you select.
 
 <img src="img/architecture.png" alt="CoT output" width="80%">
 
 The system has the following features:
 
-- Intelligent query routing
+- Collection selection: the caller picks the collection (PDF, Web, Repository or General); when none is given, all three retrieval collections are searched
 - PDF processing using Docling for accurate text extraction and chunking
 - Persistent vector storage with Oracle AI Database (PDF and Websites)
 - Smart context retrieval and response generation
 - FastAPI-based REST API for document upload and querying
-- Support for local, agentic workflows using `gemma3:270m` via Ollama
-- Optimized for speed with Ollama integration
+- Support for local, agentic workflows via Ollama (the REST backend and CLI default to `gemma3:270m`; the Gradio app and the A2A specialised agents default to `qwen3.5:9b`)
+- Ollama integration for local inference
 - Optional Chain of Thought (CoT) reasoning for more detailed and structured responses
 - Oracle AI Agent Memory (`oracleagentmemory`): one memory thread per A2A task, planner recall of prior tasks
 - Optional LangGraph CoT variant (`langgraph-oracledb`): Planner/Researcher/Reasoner/Synthesizer as a `StateGraph` checkpointed in Oracle AI Database
@@ -172,7 +172,7 @@ The interface has two main tabs:
 
 3. **Chat Interface**:
    - Select between different model options:
-     - **gemma3:270m** - Default local model (recommended)
+     - **qwen3.5:9b** - Default local model in the Gradio app (`gemma3:270m` remains the default of the REST backend and CLI)
      - Other Ollama models (if installed)
    - Toggle Chain of Thought reasoning for more detailed responses
    - Chat with your documents using natural language
@@ -283,7 +283,7 @@ python agent_cli.py
 2. **Process Websites**: Crawl and ingest web content.
 3. **Manage Vector Store**: Add processed chunks to the database.
 4. **Test Oracle DB**: Verify connectivity and view table statistics.
-5. **Chat with Agent**: Interactive RAG chat using `gemma3:270m` (Ollama).
+5. **Chat with Agent**: Interactive RAG chat using Ollama (`qwen3.5:9b` by default).
 
 ### 5. Component-level Usage (Advanced)
 
@@ -329,9 +329,9 @@ python -m src.store --add chunks.json
 # for websites, use the --add-web flag
 python -m src.store --add-web docs/web_content.json
 
-# Query the vector store directly, both pdf and web collections
-# llm will make the best decision on which collection to query based upon your input
+# Query the vector store directly (searches the pdf and web collections)
 python -m src.store --query "your search query"
+# Query through the agent (without --collection it searches the PDF, Web and Repository collections)
 python -m src.local_rag_agent --query "your search query"
 ```
 
@@ -576,17 +576,17 @@ The system consists of several key components:
 2. **Web Processor**: we use `trafilatura` to extract and chunk text from websites
 3. **GitHub Repository Processor**: we use `gitingest` to extract and chunk text from repositories
 4. **Vector Store**: Manages document embeddings and similarity search using `Oracle AI Database` (default) or `ChromaDB` (fallback)
-5. **RAG Agent**: Makes intelligent decisions about query routing and response generation
-   - Uses `gemma3:270m` via Ollama as the default local model
+5. **RAG Agent**: Retrieves context from the collection the caller selects and generates the response
+   - Uses `gemma3:270m` via Ollama as the default local model for the REST backend and CLI (the Gradio app and settings default to `qwen3.5:9b`)
 6. **FastAPI Server**: Provides REST API endpoints for document upload and querying
 7. **Gradio Interface**: Provides a user-friendly web interface for interacting with the RAG system
 
 The RAG Agent flow is the following:
 
-1. Analyzes query type
-2. Try to find relevant PDF context, regardless of query type
-3. If PDF context is found, use it to generate a response.
-4. If no PDF context is found OR if it's a general knowledge query, use the pre-trained LLM directly
+1. The caller selects the collection (PDF, Web, Repository or General Knowledge); with no collection, PDF, Web and Repository are all searched
+2. Try to find relevant context in the selected collection(s); General Knowledge does not retrieve
+3. If context is found, use it to generate a response.
+4. If no context is found OR if it's a General Knowledge query, use the pre-trained LLM directly
 5. Fall back to a "no information" response only in edge cases.
 
 ## Annex: Command Line Usage
@@ -604,7 +604,7 @@ python -m src.local_rag_agent --query "Your question here" [options]
 | `--query` | The query to process | *Required* |
 | `--embeddings` | Select embeddings backend (`oracle` or `chromadb`) | `oracle` |
 | `--model` | Model to use for inference | `gemma3:270m` |
-| `--collection` | Collection to query (PDF, Repository, Web, General) | Auto-determined |
+| `--collection` | Collection to query (PDF, Repository, Web, General) | None (searches PDF, Web and Repository) |
 | `--use-cot` | Enable Chain of Thought reasoning | `False` |
 | `--store-path` | Path to ChromaDB store (if using ChromaDB) | `embeddings` |
 | `--skip-analysis` | Skip query analysis step | `False` |
@@ -682,6 +682,9 @@ Open WebUI provides a modern chat interface with:
 - Same chat experience as standard interfaces but uses A2A protocol.
 - **Granular Execution Trace**: Displays step-by-step execution including Orchestrator logic, Agent Selection, and detailed intermediate steps.
 - **Real Vector Retrieval**: Shows actual retrieved content from the knowledge base during the Research phase, not just final answers.
+- **Real Agent Discovery**: Calls `agent.discover` for each role (Planner, Researcher, Reasoner, Synthesizer) and shows the agent card it selected (falls back to the default `*_v1` id, with a note, if discovery fails).
+- **One Memory Thread per Chat Task**: Every `agent.query` carries the chat's `task_id` and a `user_id`, so Oracle AI Agent Memory records a single thread per task.
+- **Collection-aware Researcher**: The Researcher is sent the collection you selected (`collection` parameter) and is labelled by the collection it searches.
 
 - **Agent-to-Agent Communication**: All queries go through A2A protocol.
 - **Collection Support**: PDF, Repository, Web, and General Knowledge collections.
@@ -701,12 +704,12 @@ Open WebUI provides a modern chat interface with:
 - **Complete Test Suite**: Run all A2A tests in sequence.
 
 #### 6. Performance Expectations
-- **Default Model**: gemma3:270m (Ollama) - Optimized for speed and quality.
+- **Default Model**: qwen3.5:9b (Ollama) in the Gradio app; the REST backend and CLI default to gemma3:270m.
 - **Other Ollama models**: Supported if installed via `ollama pull`.
 - **A2A requests**: Depends on A2A server performance and network latency.
 
 > **Note**: The interface will automatically detect available models based on your configuration:
-> - `gemma3:270m` is the default option (requires Ollama to be installed and running).
+> - `qwen3.5:9b` is the default option (requires Ollama to be installed and running).
 > - Other Ollama models can be selected if available.
 > - A2A testing requires the A2A server to be running separately.
 
@@ -716,12 +719,12 @@ The agentic_rag system now includes full support for the Agent2Agent (A2A) proto
 
 ### 5.0 Distributed Chain of Thought Architecture
 
-The system implements a **distributed multi-agent Chain of Thought (CoT)** architecture where each specialized agent can run on separate servers and communicate via the A2A protocol. This enables:
+The system implements a **multi-agent Chain of Thought (CoT)** architecture where each specialized agent is addressed over the A2A protocol by agent ID. Distribution across servers is the deployment design, not the current behaviour: in this release the agent URLs are card metadata and endpoint configuration, and `agent.query` runs the model through the local Ollama host (`OLLAMA_HOST`) of the server that receives the request. The design enables:
 
-- **True Distributed Processing**: Each agent (Planner, Researcher, Reasoner, Synthesizer) can run on different servers
+- **Distributed Processing**: Each agent (Planner, Researcher, Reasoner, Synthesizer) is addressed by its own agent ID and endpoint, so it can be moved to its own server
 - **Scalable Agent Deployment**: Deploy agents independently based on resource requirements
-- **Agent-to-Agent Communication**: All communication happens via A2A protocol using agent IDs and remote URLs
-- **Load Balancing**: Distribute workload across multiple servers for better performance
+- **Agent-to-Agent Communication**: Communication happens via the A2A protocol using agent IDs and endpoint URLs
+- **Load Balancing**: Workload can be spread across servers once agents are deployed separately
 
 #### Distributed Architecture Diagram
 
@@ -771,9 +774,9 @@ The system implements a **distributed multi-agent Chain of Thought (CoT)** archi
 
 #### How Distributed Communication Works
 
-1. **Agent Discovery**: Agents register their capabilities and endpoints with the A2A registry
+1. **Agent Discovery**: Agents register their capabilities and endpoints with the A2A registry; the Gradio A2A chat calls `agent.discover` to pick them
 2. **Agent Addressing**: Each agent is addressable via `{base_url}/a2a` + `agent_id`
-3. **Remote Communication**: 
+3. **Remote Communication** (deployment design; today the receiving server runs the model locally): 
    - Orchestrator sends A2A request to: `http://server1:8001/a2a`
    - Request body includes: `{"method": "agent.query", "params": {"agent_id": "planner_agent_v1", ...}}`
    - Agent processes and returns result via A2A response
@@ -781,7 +784,7 @@ The system implements a **distributed multi-agent Chain of Thought (CoT)** archi
 
 #### Configuration for Distributed Deployment
 
-To deploy agents on different servers, update `config.yaml`:
+To point agents at different servers, update `config.yaml`. The handler reads the `AGENT_ENDPOINTS` block first, then the legacy flat keys (`PLANNER_URL`, `RESEARCHER_URL`, `REASONER_URL`, `SYNTHESIZER_URL`), then `A2A_BASE_URL` (default `http://localhost:8000`). The URLs are advertised in the agent cards; they do not by themselves move model execution to those servers:
 
 ```yaml
 AGENT_ENDPOINTS:
@@ -807,11 +810,11 @@ Each specialized agent has its own agent card describing its capabilities:
 | Agent ID | Name | Role | Capability |
 |----------|------|------|------------|
 | `planner_agent_v1` | Strategic Planner | Problem decomposition | Breaks queries into 3-4 actionable steps |
-| `researcher_agent_v1` | Information Researcher | Knowledge gathering | Searches vector stores and extracts findings |
+| `researcher_agent_v1` | Information Researcher | Knowledge gathering | Searches the selected collection (`collection` param: PDF, Web, Repository or General; default PDF) and extracts findings |
 | `reasoner_agent_v1` | Logic & Reasoning | Logical analysis | Applies reasoning to draw conclusions |
 | `synthesizer_agent_v1` | Information Synthesizer | Response generation | Combines steps into coherent final answer |
 
-#### Benefits of Distributed Architecture
+#### Benefits of Distributed Architecture (once agents are deployed separately)
 
 1. **Resource Optimization**: Deploy resource-intensive agents (Researcher) on GPU servers, lighter agents on CPU servers
 2. **Fault Tolerance**: If one agent fails, others continue functioning
@@ -828,7 +831,7 @@ Each specialized agent has its own agent card describing its capabilities:
 
 **Industry Standard Compliance**: A2A is an open standard developed by Google, ensuring compatibility with other A2A-compliant agents and future-proofing the system.
 
-**Enterprise-Grade Security**: A2A includes built-in security mechanisms including authentication, authorization, and secure communication protocols.
+**Security Model**: The A2A protocol supports authentication and authorization schemes. The agent cards declare an optional bearer scheme, but this application does not enforce authentication or authorization; put it behind your own gateway if you need access control.
 
 **Agent Discovery**: The protocol enables automatic discovery of other agents and their capabilities, allowing for dynamic agent composition and task delegation.
 
@@ -846,10 +849,10 @@ The A2A implementation consists of several key components:
 
 #### 3.2.2 Supported A2A Methods
 
-The system supports the following A2A protocol methods:
+The system supports the following 13 A2A protocol methods:
 
-- `document.query`: Query documents using RAG with intelligent routing
-- `document.upload`: Process and store documents in vector database
+- `document.query`: Query documents using RAG over the collection named in `collection` (PDF, Web, Repository or General; General does not retrieve)
+- `document.upload`: Store the supplied text in the vector database as a single chunk (no Docling or Trafilatura processing)
 - `agent.query`: **NEW** - Query specialized CoT agents (Planner, Researcher, Reasoner, Synthesizer) for distributed reasoning
 - `task.create`: Create long-running tasks for complex operations
 - `task.status`: Check status of running tasks
@@ -858,6 +861,9 @@ The system supports the following A2A protocol methods:
 - `agent.register`: Register new agents with the A2A registry
 - `agent.card`: Get agent capability information
 - `health.check`: System health and status check
+- `reasoning.execute`: Run the reasoning ensemble with voting
+- `reasoning.strategy`: Get information about a reasoning strategy
+- `reasoning.list`: List the available reasoning strategies
 
 ### 3.3 A2A Endpoints
 
@@ -952,6 +958,8 @@ curl -X GET http://localhost:8000/agent_card
 
 #### 3.4.4 Specialized Agent Query (Distributed CoT)
 
+`agent.query` params: `agent_id`, `query`, `step`, `context`, `reasoning_steps`, `task_id`, `user_id`, and an optional `collection` (`"PDF"` | `"Web"` | `"Repository"` | `"General"`, default `"PDF"`) that the Researcher uses to choose what to search (`"General"` means no retrieval). Pass the same `task_id` (and `user_id`) on every call of a task so Oracle AI Agent Memory records one thread per task.
+
 ```bash
 # Query the Planner Agent
 curl -X POST http://localhost:8000/a2a \
@@ -975,7 +983,8 @@ curl -X POST http://localhost:8000/a2a \
     "params": {
       "agent_id": "researcher_agent_v1",
       "query": "How does machine learning work?",
-      "step": "Understand the basic concept of ML"
+      "step": "Understand the basic concept of ML",
+      "collection": "PDF"
     },
     "id": "7"
   }'
@@ -1090,13 +1099,13 @@ curl -X POST http://localhost:8000/a2a \
 
 This returns agent cards for:
 - **Planner Agent** (`planner_agent_v1`): Problem decomposition and strategic planning
-- **Researcher Agent** (`researcher_agent_v1`): Information gathering from vector stores
+- **Researcher Agent** (`researcher_agent_v1`): Information gathering from the selected vector collection
 - **Reasoner Agent** (`reasoner_agent_v1`): Logical reasoning and analysis
 - **Synthesizer Agent** (`synthesizer_agent_v1`): Final answer synthesis
 
 ### 3.7 Using A2A Chat Interface in Gradio
 
-The Gradio interface includes an **A2A Chat Interface** tab that allows you to interact with the distributed CoT agents:
+The Gradio interface includes an **A2A Chat Interface** tab that allows you to interact with the CoT agents over A2A:
 
 1. **Navigate to A2A Chat Interface tab** in the Gradio UI
 2. **Enable "Use Chain of Thought"** checkbox to activate distributed CoT reasoning
@@ -1132,16 +1141,16 @@ User: Receives comprehensive answer with sources
 2. **Scalability**: Support for complex multi-agent workflows
 3. **Standardization**: Industry-standard communication protocol
 4. **Discovery**: Automatic agent and capability discovery
-5. **Security**: Built-in authentication and authorization
+5. **Security**: Protocol support for authentication schemes (declared on the agent cards, not enforced by this application)
 6. **Future-Proofing**: Compatibility with evolving agent ecosystems
-7. **Distributed Processing**: Each agent can run on separate infrastructure
-8. **Load Balancing**: Distribute workload across multiple servers
+7. **Distributed Processing**: Deployment design: each agent is addressed by its own ID and endpoint
+8. **Load Balancing**: Deployment design: workload can be spread across servers once agents run separately
 
 ### 3.9 Configuration
 
-**A2A Endpoint Configuration** (for distributed deployment):
+**A2A Endpoint Configuration** (for a distributed deployment):
 
-Edit `config.yaml` to specify agent endpoints:
+Edit `config.yaml` to specify agent endpoints (`AGENT_ENDPOINTS` is the documented form; the legacy flat keys `PLANNER_URL` etc. and `A2A_BASE_URL` are also honoured):
 
 ```yaml
 AGENT_ENDPOINTS:
@@ -1207,7 +1216,9 @@ is installed and the Oracle DB config in `config.yaml` works; set
 deterministic local hashing fallback (load the model with
 `python -m src.load_model` for production recall). No LLM extraction is
 used, so no extra model or API key is required. Responses gain additive
-`task_id` / `memory_thread_id` / `recalled_memories` fields.
+`task_id` / `memory_thread_id` / `recalled_memories` fields, on A2A
+`document.query` results and on `POST /query` (together with
+`reasoning_steps`, `plan`, `orchestration` and `checkpoint_backend`).
 
 ### LangGraph variant (`langgraph` + `langgraph-oracledb`)
 
@@ -1215,7 +1226,7 @@ used, so no extra model or API key is required. Responses gain additive
 `StateGraph` (`planner -> researcher -> reasoner -> synthesizer`), compiled
 with an `OracleSaver` checkpointer and an `OracleStore` for cross-thread
 task records, both in Oracle AI Database. A run is checkpointed under its
-A2A `task_id`, so it can resume after a crash or pause:
+A2A `task_id` so it can resume from its checkpoint:
 
 ```python
 from langgraph_oracledb.checkpoint.oracle import OracleSaver
@@ -1229,7 +1240,11 @@ or per request (`use_langgraph` in `POST /query` and A2A `document.query`
 params). The classic imperative CoT flow remains the default and is the
 automatic fallback if LangGraph or the database is unavailable; responses
 report which path ran in the `orchestration` field (`"classic"` or
-`"langgraph"`).
+`"langgraph"`). LangGraph results also carry `checkpoint_backend`: `"oracle"`
+when `OracleSaver` is used, `"memory"` when it fell back to an in-memory
+saver (nothing is persisted in that case). In both the classic and the
+LangGraph flow the Researcher searches the PDF, Web and Repository
+collections and its findings reach the Reasoner through one shared normaliser.
 
 
 ## Contributing

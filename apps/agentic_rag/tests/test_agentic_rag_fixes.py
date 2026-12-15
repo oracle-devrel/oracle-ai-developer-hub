@@ -215,6 +215,7 @@ def test_post_query_returns_orchestration_fields(monkeypatch):
         "src.openai_compat": _module("src.openai_compat", router=APIRouter(),
                                      init_openai_compat=lambda **k: None),
         "src.settings": _module("src.settings", router=APIRouter(),
+                                get_current_model=lambda: "gemma3:270m",
                                 register_model_change_callback=lambda cb: None),
     }
     # a2a_handler needs rag_ensemble at import; provide a light stand-in.

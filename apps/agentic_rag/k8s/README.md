@@ -71,7 +71,7 @@ kubectl logs -f -l app=agentic-rag
 
 You should see output indicating:
 - "Ollama is ready."
-- "Starting Gradio application..."
+- "Starting Agentic RAG application..."
 
 ## 4. Access the Application
 
@@ -86,11 +86,11 @@ kubectl get svc agentic-rag
 If using Kind or Minikube, you might need to port-forward if an external IP isn't assigned:
 
 ```bash
-# Forward local port 7860 to the service
-kubectl port-forward svc/agentic-rag 7860:80
+# Forward local port 8000 to the service
+kubectl port-forward svc/agentic-rag 8000:80
 ```
 
-Then access the app at `http://localhost:7860`.
+Then access the app at `http://localhost:8000`.
 
 ## Directory Structure
 

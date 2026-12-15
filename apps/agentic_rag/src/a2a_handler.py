@@ -381,7 +381,7 @@ class A2AHandler:
             if memory_thread_id:
                 result_data['memory_thread_id'] = memory_thread_id
                 result_data['task_id'] = memory_thread_id
-            # Map response into the keys the Gradio frontend expects per agent role
+            # Map response into role-specific keys for the A2A clients
             if 'planner' in agent_id:
                 result_data['plan'] = response_text
                 result_data['steps'] = [s.strip() for s in response_text.split('\n') if s.strip()]

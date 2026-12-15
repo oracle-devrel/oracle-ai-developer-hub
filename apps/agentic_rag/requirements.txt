@@ -11,7 +11,6 @@ python-multipart
 torch
 pyyaml
 trafilatura
-gradio>=6.7.0,<7.0
 open-webui>=0.13.3  # lower bound, same reason
 lxml_html_clean
 langchain

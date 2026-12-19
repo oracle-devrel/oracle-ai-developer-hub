@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, ArrowUpRight, CircleDot } from "lucide-react";
 import { discoverAgentCards, getReasoningStrategies } from "../api";
+import { citedSources } from "../citations";
 import { Markdown } from "../components/Markdown";
 import { SourceStack } from "../components/SourceStack";
 import { TracePanel } from "../components/TracePanel";
@@ -70,6 +71,7 @@ export function AskView({
   const [collection, setCollection] = useState<CollectionKey>("PDF");
   const [query, setQuery] = useState("");
   const [run, setRun] = useState<RunState | null>(null);
+  const [activeSource, setActiveSource] = useState<number | null>(null);
   const [agents, setAgents] = useState<Partial<Record<RoleKey, AgentCard>>>({});
   const [strategies, setStrategies] = useState<ReasoningStrategy[]>([]);
   const [strategiesAvailable, setStrategiesAvailable] = useState<boolean | null>(null);
@@ -141,6 +143,7 @@ export function AskView({
       if (!text || isRunning || ensembleUnavailable || ensembleLoading) return;
       if (mode === "ensemble" && selectedStrategies.length === 0) return;
       setQuery("");
+      setActiveSource(null);
       await executeRun({
         mode,
         query: text,
@@ -187,6 +190,8 @@ export function AskView({
     );
   };
 
+  const sourceCount = run?.sources.length ?? 0;
+  const cited = useMemo(() => citedSources(run?.answer ?? "", sourceCount), [run?.answer, sourceCount]);
   const activeStages = run ? run.stages : idle;
   const activeModeLabel = MODE_LABELS[run?.mode ?? mode];
 
@@ -247,7 +252,7 @@ export function AskView({
       {mode === "ensemble" && (
         <section className="panel mode-options" aria-label="Ensemble settings">
           {ensembleUnavailable ? (
-            <Notice tone="info">Reasoning ensemble is not available on this backend.</Notice>
+            <Notice tone="info">Reasoning ensemble is not available on this backend</Notice>
           ) : (
             <>
               <div className="strategy-row">
@@ -341,6 +346,7 @@ export function AskView({
                       <p className="panel-subtitle">
                         {run.collection} collection
                         {run.durationMs !== undefined ? ` · ${formatDuration(run.durationMs)}` : ""}
+                        {cited.size > 0 ? ` · cites ${cited.size} of ${sourceCount} sources` : ""}
                       </p>
                     </div>
                     {run.ensemble?.winner && (
@@ -350,7 +356,13 @@ export function AskView({
                       </span>
                     )}
                   </header>
-                  <Markdown>{run.answer}</Markdown>
+                  <Markdown
+                    citations={sourceCount}
+                    activeCitation={activeSource}
+                    onCitation={setActiveSource}
+                  >
+                    {run.answer}
+                  </Markdown>
                   {run.reasoningSteps.length > 0 && (
                     <details className="disclosure">
                       <summary>
@@ -431,6 +443,7 @@ export function AskView({
                     onClick={() => {
                       setRun(null);
                       setQuery("");
+                      setActiveSource(null);
                     }}
                     disabled={isRunning}
                   >
@@ -462,7 +475,13 @@ export function AskView({
             modeLabel={activeModeLabel}
             idle={!run}
           />
-          <SourceStack sources={run?.sources ?? []} collections={collections?.collections} />
+          <SourceStack
+            sources={run?.sources ?? []}
+            collections={collections?.collections}
+            cited={cited}
+            activeSource={activeSource}
+            onActiveSource={setActiveSource}
+          />
         </aside>
       </div>
     </div>

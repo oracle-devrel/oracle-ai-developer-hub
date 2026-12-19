@@ -231,7 +231,7 @@ export function LibraryView({
               </div>
             </>
           ) : (
-            <p className="empty-note">Collection counts are unavailable.</p>
+            <p className="empty-note">Collection counts are unavailable</p>
           )}
         </aside>
       </div>

@@ -89,7 +89,6 @@ export function App() {
       <Sidebar
         route={route}
         onNavigate={navigate}
-        status={status}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
       />
@@ -127,6 +126,19 @@ export function App() {
               <span className="mono">{status ? status.vector_store : "Backend unavailable"}</span>
             </span>
             {status && <span className="topbar-model mono">{status.model}</span>}
+            {status && (
+              <span className="topbar-meta topbar-memory">
+                <StatusDot tone={status.agent_memory_active ? "positive" : "muted"} />
+                <span>
+                  Memory{" "}
+                  {status.agent_memory_enabled
+                    ? status.agent_memory_active
+                      ? "active"
+                      : "enabled"
+                    : "off"}
+                </span>
+              </span>
+            )}
             <button
               type="button"
               className="icon-button"

@@ -226,12 +226,15 @@ export function normalizeSourceChunk(raw: unknown, collection?: string): SourceC
       ? (raw.metadata as Record<string, unknown>)
       : undefined;
   const score = "score" in raw && typeof raw.score === "number" ? raw.score : undefined;
+  const distance =
+    "distance" in raw && typeof raw.distance === "number" ? raw.distance : undefined;
   const rawCollection =
     "collection" in raw && typeof raw.collection === "string" ? raw.collection : undefined;
   return {
     content: raw.content,
     metadata,
     score,
+    distance,
     collection: rawCollection ?? collection,
   };
 }

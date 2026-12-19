@@ -294,7 +294,7 @@ export function SettingsView({
               </div>
             </dl>
           ) : (
-            <p className="empty-note">Runtime status is unavailable.</p>
+            <p className="empty-note">Runtime status is unavailable</p>
           )}
         </section>
       </div>

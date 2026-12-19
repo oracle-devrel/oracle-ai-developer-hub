@@ -236,7 +236,7 @@ export function AgentsView() {
               </div>
             )}
             {!agentsError && !agentsLoading && agents.length === 0 && (
-              <p className="empty-note">No agents matched this capability.</p>
+              <p className="empty-note">No agents matched this capability</p>
             )}
           </section>
 

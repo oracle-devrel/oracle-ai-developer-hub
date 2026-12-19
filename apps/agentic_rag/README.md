@@ -22,7 +22,7 @@ The system has the following features:
 - Oracle AI Agent Memory (`oracleagentmemory`): one memory thread per A2A task, planner recall of prior tasks
 - Optional LangGraph CoT variant (`langgraph-oracledb`): Planner/Researcher/Reasoner/Synthesizer as a `StateGraph` checkpointed in Oracle AI Database
 
-<img src="img/ui_ask.png" alt="Agentic RAG web UI: Ask view with the four-agent trace and retrieved sources" width="80%">
+<img src="img/ui_ask.png" alt="Agentic RAG web UI: Ask view with a cited answer, the four-agent trace and the cited source highlighted with its vector similarity" width="80%">
 
 <img src="img/ui_agents.png" alt="Agentic RAG web UI: Agents view with registered A2A agents and protocol console" width="80%">
 
@@ -149,7 +149,8 @@ The custom web UI is served by the FastAPI backend at `http://localhost:8000` on
 1. **Ask**:
    - Choose a mode: **A2A chain** (Planner → Researcher → Reasoner → Synthesizer over A2A), **Local CoT** (with an optional LangGraph checkpoint toggle), **Standard** RAG or **Reasoning ensemble**
    - Pick the PDF, Web, Repository or General collection
-   - Read the answer, reasoning steps and ranked source chunks beside the live execution trace
+   - Read the answer with inline citations: hover `[n]` to jump to the chunk it cites, with its vector similarity and distance
+   - Open any trace stage's A2A payload to see the exact JSON-RPC request and result for each agent call
    - Inspect task ID, memory thread, recalled memories, orchestration and checkpoint backend
    - In Ensemble mode, select strategies and adjust ToT depth, consistency samples and reflection turns
 
@@ -678,7 +679,8 @@ Open WebUI provides a modern chat interface with:
 - **Local CoT**: calls `document.query` with `use_cot: true`; enable **LangGraph checkpoint** to use the `langgraph-oracledb` StateGraph variant.
 - **Standard**: calls `document.query` with `use_cot: false` and returns the answer with retrieved chunks.
 - **Ensemble**: selects one or more reasoning strategies with RAG context; streams execution events and shows the winner, strategy responses and sources.
-- The **Trace** panel lists each stage with its status, agent ID, outputs, timings, task and memory thread; the **Sources** panel lists retrieved chunks with source metadata.
+- The **Trace** panel lists each stage with its status, agent ID, outputs, time spent, task and memory thread; **A2A payload** expands the request params and result of every `agent.query` or `document.query` call the stage made.
+- The **Sources** panel lists retrieved chunks in the order they were sent to the Synthesizer, with similarity (`1 / (1 + distance)`) and Oracle vector distance. In A2A chain mode the Synthesizer cites chunks as `[n]`; hovering a citation highlights its chunk, and chunks the answer never cites are marked **Not cited**.
 
 #### 2. Library
 - **PDF**: upload a PDF; Docling extracts and chunks it into the PDF collection.

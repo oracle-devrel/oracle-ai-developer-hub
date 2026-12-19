@@ -1,5 +1,6 @@
 import { AlertCircle, Check, Circle, CircleDot } from "lucide-react";
 import type { RunState, TraceStage } from "../types";
+import { sourceName } from "./SourceStack";
 import { formatDuration } from "./ui";
 
 function StageIcon({ status }: { status: TraceStage["status"] }) {
@@ -9,11 +10,44 @@ function StageIcon({ status }: { status: TraceStage["status"] }) {
   return <Circle size={16} strokeWidth={1.5} />;
 }
 
-function statusLabel(status: TraceStage["status"]): string {
-  if (status === "running") return "Running";
-  if (status === "done") return "Done";
-  if (status === "error") return "Failed";
-  return "Idle";
+function statusLabel(stage: TraceStage): string {
+  if (stage.status === "running") return "Running";
+  if (stage.status === "error") return "Failed";
+  if (stage.status === "idle") return "Idle";
+  const spent = stage.exchanges?.reduce((total, exchange) => total + exchange.durationMs, 0);
+  return spent ? formatDuration(spent) : "Done";
+}
+
+function StagePayload({ stage }: { stage: TraceStage }) {
+  const exchanges = stage.exchanges ?? [];
+  if (exchanges.length === 0) return null;
+  return (
+    <details className="payload">
+      <summary>
+        A2A payload{" "}
+        <span className="mono">
+          {exchanges.length} {exchanges.length === 1 ? "call" : "calls"}
+        </span>
+      </summary>
+      <ol className="exchange-list">
+        {exchanges.map((exchange, index) => (
+          <li key={`${stage.key}-exchange-${index}`} className="exchange">
+            <p className="exchange-head mono">
+              <span>{exchange.method}</span>
+              {exchange.agentId && <span className="exchange-agent">{exchange.agentId}</span>}
+              <span className="exchange-time tabular">{formatDuration(exchange.durationMs)}</span>
+            </p>
+            <p className="trace-label">Request params</p>
+            <pre className="code-block">{JSON.stringify(exchange.params, null, 2)}</pre>
+            <p className="trace-label">{exchange.error ? "Error" : "Result"}</p>
+            <pre className="code-block">
+              {exchange.error ?? JSON.stringify(exchange.result ?? {}, null, 2)}
+            </pre>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
 }
 
 function StageOutput({ stage }: { stage: TraceStage }) {
@@ -26,24 +60,23 @@ function StageOutput({ stage }: { stage: TraceStage }) {
       </ul>
     );
   }
-  if (stage.output) {
-    return <p className="stage-output-text">{stage.output}</p>;
-  }
   if (stage.chunks && stage.chunks.length > 0) {
-    const names = stage.chunks
-      .map((chunk) => {
-        const metadata = chunk.metadata ?? {};
-        const source = metadata.source ?? metadata.title ?? metadata.file_path;
-        return typeof source === "string" ? source : null;
-      })
-      .filter((name, index, list): name is string => Boolean(name) && list.indexOf(name) === index)
-      .slice(0, 3);
     return (
       <div className="stage-chunks">
-        <span className="mono">{stage.chunks.length} chunks</span>
-        {names.length > 0 && <span className="stage-chunk-names">{names.join(" · ")}</span>}
+        <span className="mono">{stage.output ?? `${stage.chunks.length} chunks`}</span>
+        <ul className="stage-chunk-list">
+          {stage.chunks.slice(0, 3).map((chunk, index) => (
+            <li key={`${stage.key}-chunk-${index}`}>
+              <span className="cite cite-static">{index + 1}</span>
+              <span className="stage-chunk-name">{sourceName(chunk)}</span>
+            </li>
+          ))}
+        </ul>
       </div>
     );
+  }
+  if (stage.output) {
+    return <p className="stage-output-text">{stage.output}</p>;
   }
   return null;
 }
@@ -96,9 +129,8 @@ export function TracePanel({
               </div>
               <div className="thread-body">
                 <div className="stage-head">
-                  <span className="stage-index mono">{String(index + 1).padStart(2, "0")}</span>
                   <span className="stage-name">{stage.name}</span>
-                  <span className="stage-status mono">{statusLabel(stage.status)}</span>
+                  <span className="stage-status mono tabular">{statusLabel(stage)}</span>
                 </div>
                 {(stage.agentId || stage.detail) && (
                   <div className="stage-meta">
@@ -108,6 +140,7 @@ export function TracePanel({
                 )}
                 {stage.note && <p className="stage-note">{stage.note}</p>}
                 <StageOutput stage={stage} />
+                <StagePayload stage={stage} />
               </div>
             </li>
           );

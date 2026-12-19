@@ -45,7 +45,18 @@ export interface SourceChunk {
   content: string;
   metadata?: Record<string, unknown>;
   score?: number;
+  distance?: number;
   collection?: string;
+}
+
+/** One JSON-RPC call the browser made to /a2a while running a stage. */
+export interface A2AExchange {
+  method: string;
+  agentId?: string;
+  params: Record<string, unknown>;
+  result?: Record<string, unknown>;
+  error?: string;
+  durationMs: number;
 }
 
 export interface TraceStage {
@@ -58,6 +69,7 @@ export interface TraceStage {
   items?: string[];
   chunks?: SourceChunk[];
   note?: string;
+  exchanges?: A2AExchange[];
 }
 
 export interface AgentCard {

@@ -1,6 +1,4 @@
 import { BookOpen, MessageSquare, Network, SlidersHorizontal, X } from "lucide-react";
-import type { SystemStatus } from "../types";
-import { StatusDot } from "./ui";
 
 export type Route = "ask" | "library" | "agents" | "settings";
 
@@ -30,13 +28,11 @@ export function BrandMark() {
 export function Sidebar({
   route,
   onNavigate,
-  status,
   open,
   onClose,
 }: {
   route: Route;
   onNavigate: (route: Route) => void;
-  status?: SystemStatus;
   open: boolean;
   onClose: () => void;
 }) {
@@ -71,45 +67,11 @@ export function Sidebar({
               >
                 <Icon size={16} strokeWidth={1.5} aria-hidden="true" />
                 <span>{item.label}</span>
-                {active && <span className="nav-active-dot" aria-hidden="true" />}
               </button>
             );
           })}
         </div>
       </nav>
-
-      <div className="sidebar-status">
-        <p className="nav-label">Runtime</p>
-        {status ? (
-          <div className="status-stack">
-            <div className="status-line">
-              <StatusDot tone={status.oracle_active ? "positive" : "warning"} />
-              <span>{status.vector_store}</span>
-            </div>
-            <div className="status-line">
-              <span className="mono status-model" title={status.model}>
-                {status.model}
-              </span>
-            </div>
-            <div className="status-line">
-              <StatusDot tone={status.agent_memory_active ? "positive" : "muted"} />
-              <span>
-                Memory{" "}
-                {status.agent_memory_enabled
-                  ? status.agent_memory_active
-                    ? "active"
-                    : "enabled"
-                  : "off"}
-              </span>
-            </div>
-          </div>
-        ) : (
-          <div className="status-line">
-            <StatusDot tone="muted" />
-            <span>Connecting to backend</span>
-          </div>
-        )}
-      </div>
     </aside>
   );
 }

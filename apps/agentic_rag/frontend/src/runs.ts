@@ -1,5 +1,6 @@
 import { a2a, normalizeSourceChunk, streamReasoning } from "./api";
 import type {
+  A2AExchange,
   AgentCard,
   AskMode,
   CollectionKey,
@@ -139,6 +140,37 @@ function patchStage(run: RunState, key: string, patch: Partial<TraceStage>): voi
   run.stages = run.stages.map((stage) => (stage.key === key ? { ...stage, ...patch } : stage));
 }
 
+/** Calls /a2a and records the request and response on the stage that made it. */
+async function relay(
+  run: RunState,
+  stageKey: string,
+  method: string,
+  params: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const started = performance.now();
+  const agentId = typeof params.agent_id === "string" ? params.agent_id : undefined;
+  const record = (exchange: Omit<A2AExchange, "method" | "agentId" | "params" | "durationMs">) => {
+    const entry: A2AExchange = {
+      method,
+      agentId,
+      params,
+      durationMs: performance.now() - started,
+      ...exchange,
+    };
+    run.stages = run.stages.map((stage) =>
+      stage.key === stageKey ? { ...stage, exchanges: [...(stage.exchanges ?? []), entry] } : stage
+    );
+  };
+  try {
+    const result = await a2a<Record<string, unknown>>(method, params);
+    record({ result });
+    return result;
+  } catch (error) {
+    record({ error: error instanceof Error ? error.message : String(error) });
+    throw error;
+  }
+}
+
 function failRun(run: RunState, error: unknown, onUpdate: (run: RunState) => void): void {
   const message = error instanceof Error ? error.message : String(error);
   run.status = "error";
@@ -235,7 +267,7 @@ async function executeA2AChain(
     let lastError: unknown = null;
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       try {
-        const result = await a2a<Record<string, unknown>>("agent.query", {
+        const result = await relay(run, "planner", "agent.query", {
           agent_id: planner.id,
           query,
           context: [],
@@ -292,7 +324,7 @@ async function executeA2AChain(
       });
       emit(run, onUpdate);
 
-      const research = await a2a<Record<string, unknown>>("agent.query", {
+      const research = await relay(run, "researcher", "agent.query", {
         agent_id: researcher.id,
         query,
         step,
@@ -316,7 +348,7 @@ async function executeA2AChain(
       });
       emit(run, onUpdate);
 
-      const reason = await a2a<Record<string, unknown>>("agent.query", {
+      const reason = await relay(run, "reasoner", "agent.query", {
         agent_id: reasoner.id,
         query,
         step,
@@ -357,7 +389,7 @@ async function executeA2AChain(
     });
     emit(run, onUpdate);
 
-    const synthesis = await a2a<Record<string, unknown>>("agent.query", {
+    const synthesis = await relay(run, "synthesizer", "agent.query", {
       agent_id: synthesizer.id,
       query,
       reasoning_steps: reasoningSteps,
@@ -396,7 +428,7 @@ async function executeLocalCot(
   });
   emit(run, onUpdate);
   try {
-    const result = await a2a<Record<string, unknown>>("document.query", {
+    const result = await relay(run, "planner", "document.query", {
       query,
       collection,
       use_cot: true,
@@ -473,7 +505,7 @@ async function executeStandard(
   });
   emit(run, onUpdate);
   try {
-    const result = await a2a<Record<string, unknown>>("document.query", {
+    const result = await relay(run, "retrieve", "document.query", {
       query,
       collection,
       use_cot: false,

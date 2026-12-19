@@ -20,11 +20,17 @@ logger = logging.getLogger(__name__)
 class A2AHandler:
     '''Handler for A2A protocol requests'''
 
-    def __init__(self, rag_agent, vector_store, event_logger=None):
-        '''Initialize A2A handler with RAG agent and dependencies'''
+    def __init__(self, rag_agent, vector_store, event_logger=None, agent_memory=None):
+        '''Initialize A2A handler with RAG agent and dependencies.
+
+        ``agent_memory`` (src.agent_memory.AgentMemory) augments the raw-SQL
+        event logger: one Oracle AI Agent Memory thread per A2A task.
+        When omitted, the RAG agent's own memory (if any) is used.
+        '''
         self.rag_agent = rag_agent
         self.vector_store = vector_store
         self.event_logger = event_logger
+        self.agent_memory = agent_memory
         self.task_manager = TaskManager()
         self.agent_registry = AgentRegistry()
         self.agent_endpoints = self._load_agent_endpoints()
@@ -62,11 +68,17 @@ class A2AHandler:
                     with open(config_path, "r") as f:
                         config = yaml.safe_load(f)
                     if config:
+                        # Documented form (config_example.yaml) first:
+                        #   AGENT_ENDPOINTS: {planner_url: ..., researcher_url: ...}
+                        # then the legacy flat keys (PLANNER_URL, ...).
+                        nested = config.get('AGENT_ENDPOINTS') or {}
+                        if not isinstance(nested, dict):
+                            nested = {}
                         return {
-                            'planner_url': config.get('PLANNER_URL', default_url),
-                            'researcher_url': config.get('RESEARCHER_URL', default_url),
-                            'reasoner_url': config.get('REASONER_URL', default_url),
-                            'synthesizer_url': config.get('SYNTHESIZER_URL', default_url),
+                            f'{name}_url': nested.get(f'{name}_url')
+                            or config.get(f'{name.upper()}_URL')
+                            or default_url
+                            for name in ('planner', 'researcher', 'reasoner', 'synthesizer')
                         }
         except Exception as e:
             logger.warning(f'Failed to load agent endpoints from config: {e}')
@@ -172,21 +184,45 @@ class A2AHandler:
             collection = params.get('collection', None)
             use_cot = params.get('use_cot', False)
             max_results = params.get('max_results', 3)
+            # One Agent Memory thread + LangGraph checkpoint per A2A task.
+            import uuid
+
+            task_id = params.get('task_id') or f"task-{uuid.uuid4().hex[:12]}"
+            user_id = params.get('user_id')
+            use_langgraph = params.get('use_langgraph')
 
             if not query:
                 return {'error': 'Query is required'}
 
-            result = await self.rag_agent.query(
-                query,
-                collection=collection,
-                use_cot=use_cot,
-                max_results=max_results,
-            )
+            try:
+                result = await self.rag_agent.query(
+                    query,
+                    collection=collection,
+                    use_cot=use_cot,
+                    max_results=max_results,
+                    task_id=task_id,
+                    user_id=user_id,
+                    use_langgraph=use_langgraph,
+                )
+            except TypeError:
+                # Older/custom rag_agent without task/memory parameters.
+                result = await self.rag_agent.query(
+                    query, collection=collection, use_cot=use_cot,
+                    max_results=max_results,
+                )
+                memory = self.agent_memory or getattr(self.rag_agent, 'agent_memory', None)
+                if memory is not None and isinstance(result, dict):
+                    thread_id = memory.record_task(
+                        task_id, query, str(result.get('answer', '')), user_id=user_id
+                    )
+                    if thread_id:
+                        result['memory_thread_id'] = thread_id
             duration_ms = (time.time() - start_time) * 1000
             logger.info(f'Document query completed in {duration_ms:.0f}ms')
 
             if isinstance(result, dict):
                 result['duration_ms'] = duration_ms
+                result.setdefault('task_id', task_id)
                 return result
 
             return {
@@ -289,9 +325,35 @@ class A2AHandler:
             else:
                 user_prompt = query
 
-            if context:
+            if context and 'synthesizer' in agent_id:
+                # Number chunks in the order the client sent them so the answer can cite
+                # them as [n]; the web UI maps [n] back to its n-th source.
+                numbered = []
+                for index, chunk in enumerate(context, start=1):
+                    if isinstance(chunk, dict):
+                        metadata = chunk.get('metadata') or {}
+                        source = metadata.get('source') or metadata.get('title') or ''
+                        label = f'[{index}] ({source}) ' if source else f'[{index}] '
+                        numbered.append(label + str(chunk.get('content', '')))
+                    else:
+                        numbered.append(f'[{index}] {chunk}')
+                user_prompt += '\n\nSources:\n' + '\n'.join(numbered)
+                user_prompt += (
+                    '\n\nCite the sources that support each statement inline with their '
+                    'bracketed number, like [2]. Cite only numbers listed above.'
+                )
+            elif context:
                 context_str = '\n'.join(str(c) for c in context)
                 user_prompt += f'\n\nContext:\n{context_str}'
+
+            # Planner recalls prior tasks for this user from Agent Memory.
+            memory = self.agent_memory or getattr(self.rag_agent, 'agent_memory', None)
+            if memory is not None and 'planner' in agent_id:
+                recalled = memory.recall(query, user_id=params.get('user_id'))
+                if recalled:
+                    user_prompt += '\n\nRecalled from prior tasks:\n' + '\n'.join(
+                        f'- {m}' for m in recalled
+                    )
 
             # Call Ollama API
             model = self._load_specialized_agent_model()
@@ -315,13 +377,28 @@ class A2AHandler:
                     status='success',
                 )
 
+            # Augment the event log with an Agent Memory thread per task.
+            memory = self.agent_memory or getattr(self.rag_agent, 'agent_memory', None)
+            memory_thread_id = None
+            if memory is not None:
+                memory_thread_id = memory.record_task(
+                    params.get('task_id'),
+                    query,
+                    response_text,
+                    user_id=params.get('user_id'),
+                    turns=[{'agent': agent_id, 'content': response_text}],
+                )
+
             # Build response with agent-type-specific keys for frontend compatibility
             result_data = {
                 'response': response_text,
                 'agent_id': agent_id,
                 'duration_ms': duration_ms,
             }
-            # Map response into the keys the Gradio frontend expects per agent role
+            if memory_thread_id:
+                result_data['memory_thread_id'] = memory_thread_id
+                result_data['task_id'] = memory_thread_id
+            # Map response into role-specific keys for the A2A clients
             if 'planner' in agent_id:
                 result_data['plan'] = response_text
                 result_data['steps'] = [s.strip() for s in response_text.split('\n') if s.strip()]
@@ -329,10 +406,19 @@ class A2AHandler:
                 # Query vector store for actual findings
                 try:
                     search_query = step if step else query
-                    # OraDBVectorStore has no generic .query(); default to the PDF collection
+                    # OraDBVectorStore has no generic .query(): dispatch on the
+                    # requested collection (default PDF; "General" = no retrieval).
+                    collection = params.get('collection') or 'PDF'
+                    query_method = {
+                        'PDF': 'query_pdf_collection',
+                        'Web': 'query_web_collection',
+                        'Repository': 'query_repo_collection',
+                    }.get(collection)
+                    if collection != 'General' and query_method is None:
+                        raise ValueError(f'Unknown collection {collection!r}')
                     vs_results = (
-                        self.vector_store.query_pdf_collection(search_query, n_results=3)
-                        if self.vector_store else []
+                        getattr(self.vector_store, query_method)(search_query, n_results=3)
+                        if self.vector_store and query_method else []
                     )
                     findings = []
                     for doc in vs_results:
@@ -340,6 +426,7 @@ class A2AHandler:
                             'content': doc.get('content', ''),
                             'metadata': doc.get('metadata', {}),
                             'score': doc.get('score', 0),
+                            'distance': doc.get('distance'),
                         })
                     result_data['findings'] = findings
                 except Exception as vs_err:

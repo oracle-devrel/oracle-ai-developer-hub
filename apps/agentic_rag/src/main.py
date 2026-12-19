@@ -1,15 +1,21 @@
+import asyncio
+import json
 import os
-from typing import List, Optional
-from fastapi import FastAPI, File, UploadFile, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
-from dotenv import load_dotenv
-import uuid
 import time
+import uuid
+from pathlib import Path
+from typing import List, Optional
 
+from dotenv import load_dotenv
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from .local_rag_agent import LocalRAGAgent
 from .pdf_processor import PDFProcessor
 from .store import VectorStore
-from .local_rag_agent import LocalRAGAgent
 
 
 # Try to import OraDBVectorStore
@@ -28,7 +34,7 @@ from .agent_card import get_agent_card
 from .openai_compat import router as openai_router, init_openai_compat
 
 # Settings API
-from .settings import router as settings_router, register_model_change_callback
+from .settings import get_current_model, register_model_change_callback, router as settings_router
 
 # Reasoning ensemble import
 try:
@@ -52,11 +58,25 @@ except Exception as e:
 # File handler import
 try:
     from .file_handler import FileHandler
-    from .file_routes import router as file_router, upload_page_router, init_file_routes
+    from .file_routes import router as file_router, init_file_routes
     FILE_HANDLER_AVAILABLE = True
 except ImportError as e:
     print(f"⚠️ File handler not available: {str(e)}")
     FILE_HANDLER_AVAILABLE = False
+
+try:
+    from .agent_memory import agent_memory_enabled
+except Exception:
+
+    def agent_memory_enabled() -> bool:
+        return False
+
+try:
+    from .cot_graph import langgraph_enabled
+except Exception:
+
+    def langgraph_enabled() -> bool:
+        return False
 
 # Load environment variables
 load_dotenv()
@@ -106,10 +126,22 @@ except ImportError:
     ollama_available = False
     print("\nOllama not installed. You can install it with: pip install ollama")
 
+# Oracle AI Agent Memory: one thread per A2A task, augmenting the event
+# logger. Optional -- build_agent_memory() returns None when disabled
+# (AGENTIC_RAG_AGENT_MEMORY=0), uninstalled, or the DB is unreachable.
+try:
+    from .agent_memory import build_agent_memory
+
+    agent_memory = build_agent_memory()
+except Exception as e:
+    print(f"⚠️ Agent Memory disabled: {e}")
+    agent_memory = None
+
 # Initialize RAG agent - using Ollama with gemma3:270m (default)
 try:
     print("\nInitializing Local RAG Agent with gemma3:270m...")
-    rag_agent = LocalRAGAgent(vector_store=vector_store, model_name="gemma3:270m")
+    rag_agent = LocalRAGAgent(vector_store=vector_store, model_name="gemma3:270m",
+                              agent_memory=agent_memory if agent_memory is not None else False)
     print("Successfully initialized Local RAG Agent.")
 except Exception as e:
     print(f"\nFailed to initialize Local RAG Agent: {str(e)}")
@@ -119,7 +151,7 @@ except Exception as e:
 
 # Initialize A2A handler
 print("\nInitializing A2A Protocol handler...")
-a2a_handler = A2AHandler(rag_agent, vector_store, event_logger=event_logger if EVENT_LOGGING_ENABLED else None)
+a2a_handler = A2AHandler(rag_agent, vector_store, event_logger=event_logger if EVENT_LOGGING_ENABLED else None, agent_memory=agent_memory)
 print("A2A Protocol handler initialized successfully.")
 
 # Initialize Reasoning Ensemble for OpenAI-compatible API
@@ -169,7 +201,6 @@ app.include_router(settings_router)
 # Include File routes
 if FILE_HANDLER_AVAILABLE:
     app.include_router(file_router)
-    app.include_router(upload_page_router)
 
 
 # Register callback to update reasoning ensemble when model changes
@@ -193,7 +224,7 @@ def on_model_change(new_model_name: str):
 
     # Reinitialize local agent
     try:
-        rag_agent = LocalRAGAgent(vector_store=vector_store, model_name=new_model_name)
+        rag_agent = LocalRAGAgent(vector_store=vector_store, model_name=new_model_name, agent_memory=agent_memory if agent_memory is not None else False)
         print(f"✅ Local RAG Agent updated to {new_model_name}")
     except Exception as e:
         print(f"⚠️ Failed to update Local RAG Agent: {str(e)}")
@@ -217,11 +248,21 @@ class QueryRequest(BaseModel):
     query: str
     use_cot: bool = False
     model: Optional[str] = None  # Allow specifying model in the request
+    task_id: Optional[str] = None  # A2A task id -> Agent Memory thread / checkpoint
+    user_id: Optional[str] = None  # Agent Memory recall scope
+    use_langgraph: Optional[bool] = None  # LangGraph CoT variant (OracleSaver)
 
 class QueryResponse(BaseModel):
     answer: str
     reasoning: Optional[str] = None
     context: List[dict]
+    reasoning_steps: Optional[List[str]] = None
+    plan: Optional[str] = None
+    task_id: Optional[str] = None
+    memory_thread_id: Optional[str] = None
+    recalled_memories: Optional[List[str]] = None
+    orchestration: Optional[str] = None  # "classic" | "langgraph"
+    checkpoint_backend: Optional[str] = None  # "oracle" | "memory" (LangGraph only)
 
 @app.post("/upload/pdf")
 async def upload_pdf(file: UploadFile = File(...)):
@@ -310,17 +351,27 @@ async def query(request: QueryRequest):
             # Check if model name starts with ollama: prefix, if not add it for logging/handling purposes if needed
             # but LocalRAGAgent handles it.
             # Just instantiate LocalRAGAgent
-            rag_agent = LocalRAGAgent(vector_store=vector_store, model_name=request.model, use_cot=request.use_cot)
+            rag_agent = LocalRAGAgent(vector_store=vector_store, model_name=request.model, use_cot=request.use_cot, agent_memory=agent_memory if agent_memory is not None else False)
             model_type = "ollama"
         else:
             # Use default local model initialized globally
             # But we need to handle use_cot per request, so re-init might be needed or update prop
             # LocalRAGAgent is stateful regarding use_cot? Yes in _process_query logic.
             # But here we are re-instantiating.
-            rag_agent = LocalRAGAgent(vector_store=vector_store, model_name="gemma3:270m", use_cot=request.use_cot)
+            rag_agent = LocalRAGAgent(vector_store=vector_store, model_name="gemma3:270m", use_cot=request.use_cot, agent_memory=agent_memory if agent_memory is not None else False)
             model_type = "ollama"
             
-        response = rag_agent.process_query(request.query)
+        if request.use_langgraph is not None:
+            rag_agent.use_langgraph = request.use_langgraph
+        response = rag_agent.process_query(request.query, task_id=request.task_id, user_id=request.user_id)
+        if isinstance(response, dict):
+            response = dict(response)
+            steps = response.get("reasoning_steps")
+            if steps and not response.get("reasoning"):
+                response["reasoning"] = "\n\n".join(str(step) for step in steps)
+            response["task_id"] = (
+                response.get("task_id") or response.get("thread_id") or request.task_id
+            )
         
         processing_time = (time.time() - start_time) * 1000  # Convert to ms
         
@@ -636,6 +687,320 @@ async def get_sync_status():
         raise HTTPException(status_code=500, detail=str(e))
 
 
+_COLLECTION_DEFS = (
+    ("pdf", "PDF", "PDFCOLLECTION", "pdf_collection"),
+    ("web", "Web", "WEBCOLLECTION", "web_collection"),
+    ("repository", "Repository", "REPOCOLLECTION", "repo_collection"),
+    ("general", "General", "GENERALCOLLECTION", "general_collection"),
+)
+_REASONING_COLLECTIONS = {
+    "PDF": "PDF",
+    "PDF Collection": "PDF",
+    "Web": "Web",
+    "Web Knowledge Base": "Web",
+    "Repository": "Repository",
+    "Repository Collection": "Repository",
+    "General": "General",
+    "General Knowledge": "General",
+}
+
+
+def _oracle_vector_store() -> bool:
+    return hasattr(vector_store, "connection")
+
+
+def _vector_store_label() -> str:
+    return "Oracle AI Database 26ai" if _oracle_vector_store() else "ChromaDB"
+
+
+def _collection_counts() -> dict:
+    counts = {}
+    for key, _label, oracle_name, chroma_attr in _COLLECTION_DEFS:
+        count = 0
+        try:
+            if hasattr(vector_store, "get_collection_count"):
+                count = int(vector_store.get_collection_count(oracle_name) or 0)
+            else:
+                collection = getattr(vector_store, chroma_attr, None)
+                if collection is not None:
+                    count = int(collection.count())
+        except Exception:
+            count = 0
+        counts[key] = count
+    return counts
+
+
+def _specialized_agent_model() -> str:
+    try:
+        import yaml
+
+        for config_path in (
+            Path("config.yaml"),
+            Path(__file__).resolve().parent.parent / "config.yaml",
+        ):
+            if config_path.exists():
+                config = yaml.safe_load(config_path.read_text()) or {}
+                return config.get("SPECIALIZED_AGENT_MODEL", "qwen3.5:9b")
+    except Exception:
+        return "qwen3.5:9b"
+    return "qwen3.5:9b"
+
+
+class UrlIngestRequest(BaseModel):
+    url: str
+
+
+class RepoIngestRequest(BaseModel):
+    repo_path: str
+
+
+class ReasoningRequest(BaseModel):
+    query: str
+    strategies: Optional[List[str]] = None
+    use_rag: bool = True
+    collection: str = "PDF"
+    model: Optional[str] = None
+    tot_depth: int = 3
+    consistency_samples: int = 3
+    reflection_turns: int = 3
+
+
+@app.get("/v1/collections")
+async def list_collections():
+    """Collection names and chunk counts for the UI library view."""
+    counts = _collection_counts()
+    return {
+        "vector_store": _vector_store_label(),
+        "oracle_active": _oracle_vector_store(),
+        "total_chunks": sum(counts.values()),
+        "collections": [
+            {"key": key, "name": label, "chunks": counts[key]}
+            for key, label, _oracle, _chroma in _COLLECTION_DEFS
+        ],
+    }
+
+
+@app.get("/v1/system/status")
+async def system_status():
+    """Runtime capabilities and storage backend for the UI."""
+    try:
+        memory_flag = bool(agent_memory_enabled())
+    except Exception:
+        memory_flag = False
+    try:
+        graph_flag = bool(langgraph_enabled())
+    except Exception:
+        graph_flag = False
+    return {
+        "service": "Agentic RAG",
+        "version": "1.0.0",
+        "vector_store": _vector_store_label(),
+        "oracle_active": _oracle_vector_store(),
+        "model": get_current_model(),
+        "specialized_agent_model": _specialized_agent_model(),
+        "ollama_available": bool(ollama_available),
+        "agent_memory_enabled": memory_flag,
+        "agent_memory_active": agent_memory is not None,
+        "langgraph_enabled": graph_flag,
+        "reasoning_ensemble_available": reasoning_ensemble is not None,
+        "event_logging_enabled": EVENT_LOGGING_ENABLED,
+        "file_handler_available": file_handler is not None,
+    }
+
+
+@app.post("/v1/documents/url")
+async def ingest_url(request: UrlIngestRequest):
+    """Fetch a web page, chunk it and add it to the Web collection."""
+    url = request.url.strip()
+    if not url:
+        raise HTTPException(status_code=400, detail="URL is required")
+    try:
+        from .web_processor import WebProcessor
+
+        chunks = await asyncio.to_thread(WebProcessor().process_url, url)
+        if not chunks:
+            raise HTTPException(status_code=400, detail="No content extracted from URL")
+        vector_store.add_web_chunks(chunks, source_id=url)
+        if EVENT_LOGGING_ENABLED:
+            event_logger.log_document_event(
+                document_type="web",
+                document_id=url,
+                source=url,
+                chunks_processed=len(chunks),
+                status="success",
+            )
+        return {
+            "success": True,
+            "message": f"Added {len(chunks)} chunks from the URL to the Web collection",
+            "source": url,
+            "collection": "WEBCOLLECTION",
+            "chunks_processed": len(chunks),
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/v1/documents/repo")
+async def ingest_repo(request: RepoIngestRequest):
+    """Ingest a repository path or GitHub URL into the Repository collection."""
+    repo_path = request.repo_path.strip()
+    if not repo_path:
+        raise HTTPException(status_code=400, detail="Repository path or URL is required")
+    try:
+        from .repo_processor import RepoProcessor
+
+        chunks, document_id = await asyncio.to_thread(RepoProcessor().process_repo, repo_path)
+        if not chunks:
+            raise HTTPException(status_code=400, detail="No content extracted from repository")
+        vector_store.add_repo_chunks(chunks, document_id=document_id)
+        if EVENT_LOGGING_ENABLED:
+            event_logger.log_document_event(
+                document_type="repository",
+                document_id=document_id,
+                source=repo_path,
+                chunks_processed=len(chunks),
+                status="success",
+            )
+        return {
+            "success": True,
+            "message": f"Added {len(chunks)} chunks from the repository to the Repository collection",
+            "source": repo_path,
+            "document_id": document_id,
+            "collection": "REPOCOLLECTION",
+            "chunks_processed": len(chunks),
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/v1/reasoning/strategies")
+async def list_reasoning_strategies():
+    """Available reasoning ensemble strategies."""
+    if reasoning_ensemble is None:
+        return {"available": False, "strategies": []}
+    return {
+        "available": True,
+        "strategies": [
+            {
+                "key": key,
+                "name": reasoning_ensemble.get_strategy_display_name(key),
+            }
+            for key in reasoning_ensemble.available_strategies
+        ],
+    }
+
+
+def _serialize_reasoning_result(result) -> dict:
+    return {
+        "winner": result.winner,
+        "all_responses": result.all_responses,
+        "rag_context": result.rag_context,
+        "total_duration_ms": result.total_duration_ms,
+        "voting_details": result.voting_details,
+    }
+
+
+@app.post("/v1/reasoning/stream")
+async def stream_reasoning(request: ReasoningRequest):
+    """Run the reasoning ensemble and stream execution events as SSE."""
+    if not request.query.strip():
+        raise HTTPException(status_code=400, detail="Query is required")
+    if reasoning_ensemble is None:
+        raise HTTPException(status_code=503, detail="Reasoning ensemble is not available")
+
+    strategies = [s for s in (request.strategies or ["cot"]) if s]
+    if not strategies:
+        strategies = ["cot"]
+    config = {}
+    if "tot" in strategies:
+        config["tot"] = {"depth": request.tot_depth}
+    if "consistency" in strategies:
+        config["consistency"] = {"samples": request.consistency_samples}
+    if "self_reflection" in strategies:
+        config["self_reflection"] = {"max_turns": request.reflection_turns}
+    collection = _REASONING_COLLECTIONS.get(request.collection, "PDF")
+
+    ensemble = reasoning_ensemble
+    if request.model and request.model != ensemble.model_name:
+        ensemble = RAGReasoningEnsemble(
+            model_name=request.model,
+            vector_store=vector_store,
+            event_logger=event_logger if EVENT_LOGGING_ENABLED else None,
+        )
+
+    async def event_stream():
+        try:
+            async for event in ensemble.run_with_streaming(
+                query=request.query,
+                strategies=strategies,
+                use_rag=request.use_rag,
+                collection=collection,
+                config=config or None,
+            ):
+                if event.event_type == "result" and event.data and "result" in event.data:
+                    payload = {
+                        "type": "result",
+                        "result": _serialize_reasoning_result(event.data["result"]),
+                    }
+                else:
+                    payload = {
+                        "type": "event",
+                        "timestamp": event.timestamp,
+                        "event_type": event.event_type,
+                        "message": event.message,
+                    }
+                yield f"data: {json.dumps(payload, default=str)}\n\n"
+        except Exception as e:
+            yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+_FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+_FRONTEND_INDEX = _FRONTEND_DIST / "index.html"
+
+
+@app.get("/", include_in_schema=False)
+@app.get("/library", include_in_schema=False)
+@app.get("/agents", include_in_schema=False)
+@app.get("/settings", include_in_schema=False)
+async def frontend_index():
+    """Serve the built Agentic RAG workbench."""
+    if _FRONTEND_INDEX.is_file():
+        return FileResponse(_FRONTEND_INDEX)
+    return HTMLResponse(
+        "<h1>Frontend not built</h1>"
+        "<p>Run <code>cd frontend && npm install && npm run build</code> "
+        "or start the Vite dev server with <code>npm run dev</code>.</p>",
+        status_code=503,
+    )
+
+
+@app.get("/favicon.svg", include_in_schema=False)
+async def frontend_favicon():
+    favicon = _FRONTEND_DIST / "favicon.svg"
+    if favicon.is_file():
+        return FileResponse(favicon)
+    raise HTTPException(status_code=404)
+
+
+if _FRONTEND_DIST.is_dir() and (_FRONTEND_DIST / "assets").is_dir():
+    app.mount(
+        "/assets",
+        StaticFiles(directory=str(_FRONTEND_DIST / "assets")),
+        name="frontend-assets",
+    )
+
+
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run(app, host="0.0.0.0", port=8000) 

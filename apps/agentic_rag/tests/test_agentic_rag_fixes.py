@@ -320,6 +320,31 @@ def test_agent_query_researcher_general_collection_skips_retrieval():
     assert result["findings"] == []
 
 
+def test_agent_query_synthesizer_numbers_sources_in_client_order():
+    """The web UI renders [n] as the n-th source it sent, so numbering must follow that order."""
+    from src.a2a_handler import A2AHandler
+
+    prompts = []
+    handler = A2AHandler(SimpleNamespace(agent_memory=None), vector_store=FakeStore())
+
+    def fake_ollama(model, prompt, system_prompt=None):
+        prompts.append(prompt)
+        return "a [2]"
+
+    handler._call_ollama_api = fake_ollama
+    result = asyncio.run(handler.handle_agent_query({
+        "agent_id": "synthesizer_agent_v1",
+        "query": "q",
+        "reasoning_steps": ["s"],
+        "context": [
+            {"content": "first chunk", "metadata": {"source": "a.pdf"}},
+            {"content": "second chunk", "metadata": {}},
+        ],
+    }))
+    assert result["answer"] == "a [2]"
+    assert "[1] (a.pdf) first chunk\n[2] second chunk" in prompts[0]
+
+
 # --------------------------------------------------------------------------
 # (e) LangGraph reports the checkpoint backend
 # --------------------------------------------------------------------------

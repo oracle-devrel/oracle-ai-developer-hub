@@ -325,7 +325,24 @@ class A2AHandler:
             else:
                 user_prompt = query
 
-            if context:
+            if context and 'synthesizer' in agent_id:
+                # Number chunks in the order the client sent them so the answer can cite
+                # them as [n]; the web UI maps [n] back to its n-th source.
+                numbered = []
+                for index, chunk in enumerate(context, start=1):
+                    if isinstance(chunk, dict):
+                        metadata = chunk.get('metadata') or {}
+                        source = metadata.get('source') or metadata.get('title') or ''
+                        label = f'[{index}] ({source}) ' if source else f'[{index}] '
+                        numbered.append(label + str(chunk.get('content', '')))
+                    else:
+                        numbered.append(f'[{index}] {chunk}')
+                user_prompt += '\n\nSources:\n' + '\n'.join(numbered)
+                user_prompt += (
+                    '\n\nCite the sources that support each statement inline with their '
+                    'bracketed number, like [2]. Cite only numbers listed above.'
+                )
+            elif context:
                 context_str = '\n'.join(str(c) for c in context)
                 user_prompt += f'\n\nContext:\n{context_str}'
 
@@ -409,6 +426,7 @@ class A2AHandler:
                             'content': doc.get('content', ''),
                             'metadata': doc.get('metadata', {}),
                             'score': doc.get('score', 0),
+                            'distance': doc.get('distance'),
                         })
                     result_data['findings'] = findings
                 except Exception as vs_err:

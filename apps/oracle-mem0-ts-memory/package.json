@@ -4,7 +4,10 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.25.0",
-  "engines": { "node": ">=22.0.0", "pnpm": ">=10.0.0" },
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.0.0"
+  },
   "scripts": {
     "dev": "pnpm --filter @oracle-mem0-ts-memory/web dev",
     "dev:api": "pnpm --filter @oracle-mem0-ts-memory/api dev",
@@ -19,11 +22,11 @@
     "start": "pnpm --filter @oracle-mem0-ts-memory/api start"
   },
   "devDependencies": {
-    "@types/node": "^22.10.2",
-    "dotenv": "^17.2.3",
-    "esbuild": "^0.25.0",
-    "tsx": "^4.20.6",
+    "@types/node": "^22.20.7",
+    "dotenv": "^17.4.2",
+    "esbuild": "^0.25.12",
+    "tsx": "^4.23.15",
     "typescript": "^5.9.3",
-    "vitest": "^3.2.6"
+    "vitest": "^3.2.7"
   }
 }

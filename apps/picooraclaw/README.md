@@ -624,6 +624,8 @@ picooraclaw oracle-inspect [table] [options]
 
 ## How Oracle Storage Works
 
+[Run the Python bridge walkthrough](../../notebooks/picooraclaw_walkthrough.ipynb) to retrieve Go memories with Oracle Text and vector search, then inspect a LangGraph checkpoint. Python is optional for the Go assistant.
+
 <p align="center">
   <img src="assets/arch.jpg" alt="PicoOraClaw Architecture" width="680">
 </p>

@@ -109,7 +109,16 @@ func (ms *MemoryStore) AppendToday(content string) error {
 				ms.modelName,
 			)
 			_, err := ms.db.Exec(query, noteID, ms.agentID, fullContent, fullContent)
-			return err
+			if err == nil {
+				return nil
+			}
+			if !isMissingONNXModelError(err, ms.modelName) {
+				return err
+			}
+			// ONNX model not loaded (common on fresh Oracle Free): keep the
+			// note, store without an embedding instead of losing it. The
+			// embedding can be backfilled later once a model is available.
+			logger.WarnCF("oracle", "VECTOR_EMBEDDING failed, storing daily note without embedding", map[string]interface{}{"error": err.Error()})
 		}
 
 		_, err := ms.db.Exec(`
@@ -131,12 +140,18 @@ func (ms *MemoryStore) AppendToday(content string) error {
 			ms.modelName,
 		)
 		_, err := ms.db.Exec(query, newContent, newContent, ms.agentID)
-		return err
+		if err == nil {
+			return nil
+		}
+		if !isMissingONNXModelError(err, ms.modelName) {
+			return err
+		}
+		logger.WarnCF("oracle", "VECTOR_EMBEDDING failed, updating daily note without embedding", map[string]interface{}{"error": err.Error()})
 	}
 
 	_, err := ms.db.Exec(`
 		UPDATE PICO_DAILY_NOTES
-		SET content = :1, updated_at = CURRENT_TIMESTAMP
+		SET content = :1, embedding = NULL, updated_at = CURRENT_TIMESTAMP
 		WHERE agent_id = :2 AND note_date = TRUNC(SYSDATE)`,
 		newContent, ms.agentID,
 	)
@@ -226,7 +241,25 @@ func (ms *MemoryStore) Remember(text string, importance float64, category string
 		)
 		_, err := ms.db.Exec(query, memoryID, ms.agentID, text, text, importance, category)
 		if err != nil {
-			return "", fmt.Errorf("failed to remember: %w", err)
+			// Only degrade when the configured in-database ONNX model is
+			// missing; unrelated database failures must still surface.
+			if !isMissingONNXModelError(err, ms.modelName) {
+				return "", fmt.Errorf("failed to remember: %w", err)
+			}
+			// In-database ONNX model unavailable (e.g. ALL_MINILM_L12_V2 not
+			// loaded on a fresh Oracle AI Database Free instance): never lose
+			// the memory over a missing embedding. Store it with a NULL
+			// embedding; it stays readable via ReadLongTerm/keyword recall
+			// and can be backfilled once an embedding model is available.
+			logger.WarnCF("oracle", "VECTOR_EMBEDDING failed, storing memory without embedding", map[string]interface{}{"error": err.Error()})
+			_, err = ms.db.Exec(`
+				INSERT INTO PICO_MEMORIES (memory_id, agent_id, content, importance, category)
+				VALUES (:1, :2, :3, :4, :5)`,
+				memoryID, ms.agentID, text, importance, category,
+			)
+			if err != nil {
+				return "", fmt.Errorf("failed to remember: %w", err)
+			}
 		}
 	} else if ms.embedding != nil && ms.embedding.Mode() == "api" {
 		// API mode: compute embedding via external API, convert to string for TO_VECTOR()
@@ -308,7 +341,14 @@ func (ms *MemoryStore) Recall(query string, maxResults int) ([]MemoryRecallResul
 			vecStr, ms.agentID, maxResults)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("recall query failed: %w", err)
+		if !isMissingONNXModelError(err, ms.modelName) {
+			return nil, fmt.Errorf("recall query failed: %w", err)
+		}
+		// Vector recall unavailable because the configured ONNX model is not
+		// loaded: degrade to keyword recall over the same table instead of
+		// failing the agent's memory lookup entirely.
+		logger.WarnCF("oracle", "Vector recall failed, falling back to keyword recall", map[string]interface{}{"error": err.Error()})
+		return ms.recallByKeyword(query, maxResults)
 	}
 	defer rows.Close()
 
@@ -345,6 +385,97 @@ func (ms *MemoryStore) Recall(query string, maxResults int) ([]MemoryRecallResul
 	}
 
 	return results, nil
+}
+
+// isMissingONNXModelError reports whether err means the configured
+// in-database ONNX model is unavailable (ORA-40284, or ORA-00904 naming the
+// model), as opposed to an unrelated database failure.
+func isMissingONNXModelError(err error, modelName string) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "ORA-40284") {
+		return true
+	}
+	return strings.Contains(msg, "ORA-00904") && modelName != "" &&
+		strings.Contains(strings.ToLower(msg), strings.ToLower(modelName))
+}
+
+// recallByKeyword is the degraded-mode recall used when vector search is
+// unavailable: token-overlap matching over PICO_MEMORIES content, ranked by
+// matched-token share then importance. Scores are in [0, 1] like cosine
+// recall, but are lexical, not semantic.
+func (ms *MemoryStore) recallByKeyword(query string, maxResults int) ([]MemoryRecallResult, error) {
+	tokens := keywordTokens(query)
+	if len(tokens) == 0 {
+		return nil, nil
+	}
+	conditions := make([]string, len(tokens))
+	args := make([]interface{}, 0, len(tokens)+2)
+	args = append(args, ms.agentID)
+	for i, tok := range tokens {
+		conditions[i] = fmt.Sprintf("LOWER(content) LIKE :%d", i+2)
+		args = append(args, "%"+tok+"%")
+	}
+	args = append(args, maxResults)
+	sqlQuery := fmt.Sprintf(`
+		SELECT memory_id, content, importance, category
+		FROM PICO_MEMORIES
+		WHERE agent_id = :1 AND (%s)
+		ORDER BY importance DESC, created_at DESC
+		FETCH FIRST :%d ROWS ONLY`, strings.Join(conditions, " OR "), len(tokens)+2)
+	rows, err := ms.db.Query(sqlQuery, args...)
+	if err != nil {
+		return nil, fmt.Errorf("keyword recall query failed: %w", err)
+	}
+	defer rows.Close()
+
+	var results []MemoryRecallResult
+	var memoryIDs []string
+	for rows.Next() {
+		var r MemoryRecallResult
+		var content sql.NullString
+		var category sql.NullString
+		if err := rows.Scan(&r.MemoryID, &content, &r.Importance, &category); err != nil {
+			continue
+		}
+		if content.Valid {
+			r.Text = content.String
+		}
+		if category.Valid {
+			r.Category = category.String
+		}
+		matched := 0
+		lower := strings.ToLower(r.Text)
+		for _, tok := range tokens {
+			if strings.Contains(lower, tok) {
+				matched++
+			}
+		}
+		r.Score = float64(matched) / float64(len(tokens))
+		results = append(results, r)
+		memoryIDs = append(memoryIDs, r.MemoryID)
+	}
+	if len(memoryIDs) > 0 {
+		ms.updateAccessTimestamps(memoryIDs)
+	}
+	return results, nil
+}
+
+// keywordTokens extracts distinct lowercase alphanumeric tokens of length >= 3.
+func keywordTokens(query string) []string {
+	seen := make(map[string]bool)
+	var tokens []string
+	for _, field := range strings.FieldsFunc(strings.ToLower(query), func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
+	}) {
+		if len(field) >= 3 && !seen[field] {
+			seen[field] = true
+			tokens = append(tokens, field)
+		}
+	}
+	return tokens
 }
 
 // Forget deletes a memory by ID.

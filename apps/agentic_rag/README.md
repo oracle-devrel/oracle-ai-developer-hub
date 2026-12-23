@@ -2,6 +2,8 @@
 
 > Background article: [Build a Scalable Multi Agent RAG system with A2A Protocol and LangChain](https://blogs.oracle.com/developers/build-a-scalable-multi-agent-rag-system-with-a2a-protocol-and-langchain) — this app (`apps/agentic_rag`) is the code behind it.
 
+[Run the Agentic RAG walkthrough](../../notebooks/agentic_rag_walkthrough.ipynb) to inspect retrieval, recall a prior task and read the planner's saved graph state in Oracle AI Database.
+
 ## Introduction
 
 An intelligent RAG (Retrieval Augmented Generation) system that uses an LLM agent to make decisions about information retrieval and response generation. The system processes PDF documents, web pages and code repositories, and answers questions from the knowledge base you select.

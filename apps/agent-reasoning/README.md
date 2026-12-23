@@ -181,7 +181,7 @@ client = ReasoningInterceptor(host="http://192.168.1.100:11434")
 
 ## 📓 Notebooks
 
-Interactive Jupyter notebooks demonstrating agent reasoning capabilities:
+[Compare strategy choices with Oracle AI Agent Memory](../../notebooks/agent_reasoning_oracle_memory.ipynb). Inspect a past outcome, the reasoning trace and the next decision.
 
 | Name | Description | Stack | Link |
 | ---- | ----------- | ----- | ---- |

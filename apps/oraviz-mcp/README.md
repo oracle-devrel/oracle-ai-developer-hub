@@ -49,6 +49,8 @@ stdio uses local OS trust. See [SECURITY.md](SECURITY.md) for the security bound
 </tr>
 </table>
 
+[Your AI Agent Wants Your Data, Part 3](../../notebooks/your_ai_agent_wants_your_data_part3.ipynb): run a read-only MCP query, verify a rejected write and keep two users' preferences separate in the client.
+
 ## Why OraViz?
 
 - **Charts, not query dumps** -- `create_chart` renders bar, line, area, scatter, pie, histogram, and vector (PCA) charts with an Oracle-red palette and returns the PNG as MCP image content.

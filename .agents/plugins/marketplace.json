@@ -1,0 +1,20 @@
+{
+  "name": "oracle-ai-developer-hub",
+  "interface": {
+    "displayName": "Oracle AI Developer Hub"
+  },
+  "plugins": [
+    {
+      "name": "oracle-ai-agent-memory",
+      "source": {
+        "source": "local",
+        "path": "./plugins/oracle-ai-agent-memory"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

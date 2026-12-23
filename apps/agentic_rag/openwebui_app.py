@@ -19,56 +19,39 @@ import sys
 import subprocess
 import shutil
 import time
+import venv
+from pathlib import Path
 from typing import Optional
 
 
+WEBUI_ENV = Path.home() / ".local" / "share" / "agentic-rag" / "open-webui"
+WEBUI_BIN = WEBUI_ENV / ("Scripts" if os.name == "nt" else "bin")
+
+
 def check_open_webui_installed() -> bool:
-    """Check if Open WebUI is installed."""
-    try:
-        result = subprocess.run(
-            [sys.executable, "-m", "pip", "show", "open-webui"],
-            capture_output=True,
-            text=True
-        )
-        return result.returncode == 0
-    except Exception:
-        return False
+    """Check the isolated environment and any standalone installation."""
+    return find_open_webui_command() is not None
 
 
 def install_open_webui():
-    """Install Open WebUI via pip."""
-    print("Installing Open WebUI...")
+    """Keep Open WebUI's dependency pins out of the Agent Memory process."""
+    print(f"Installing Open WebUI in {WEBUI_ENV}...")
     try:
+        venv.create(WEBUI_ENV, with_pip=True)
         subprocess.run(
-            [sys.executable, "-m", "pip", "install", "open-webui"],
+            [str(WEBUI_BIN / "python"), "-m", "pip", "install", "open-webui>=0.13.3"],
             check=True
         )
         print("✅ Open WebUI installed successfully.")
         return True
-    except subprocess.CalledProcessError as e:
+    except (OSError, subprocess.CalledProcessError) as e:
         print(f"❌ Failed to install Open WebUI: {e}")
         return False
 
 
 def find_open_webui_command() -> Optional[str]:
     """Find the open-webui command."""
-    # Check if open-webui is in PATH
-    open_webui_path = shutil.which("open-webui")
-    if open_webui_path:
-        return open_webui_path
-
-    # Check common locations
-    possible_paths = [
-        os.path.expanduser("~/.local/bin/open-webui"),
-        "/usr/local/bin/open-webui",
-        os.path.join(sys.prefix, "bin", "open-webui"),
-    ]
-
-    for path in possible_paths:
-        if os.path.isfile(path) and os.access(path, os.X_OK):
-            return path
-
-    return None
+    return shutil.which("open-webui", path=str(WEBUI_BIN)) or shutil.which("open-webui")
 
 
 def start_openwebui(
@@ -129,11 +112,8 @@ def start_openwebui(
     open_webui_cmd = find_open_webui_command()
 
     if not open_webui_cmd:
-        # Try running as a module
-        print("Running Open WebUI as Python module...")
-        cmd = [sys.executable, "-m", "open_webui.main", "--host", host, "--port", str(port)]
-    else:
-        cmd = [open_webui_cmd, "serve", "--host", host, "--port", str(port)]
+        raise FileNotFoundError("Run python openwebui_app.py --install first")
+    cmd = [open_webui_cmd, "serve", "--host", host, "--port", str(port)]
 
     print(f"\n{'='*60}")
     print("🌐 Starting Open WebUI")
@@ -199,8 +179,7 @@ def main():
                 sys.exit(1)
         else:
             print("❌ Open WebUI is not installed.")
-            print("Run with --install flag or install manually:")
-            print("    pip install open-webui")
+            print("Run python openwebui_app.py --install")
             sys.exit(1)
 
     # Start Open WebUI

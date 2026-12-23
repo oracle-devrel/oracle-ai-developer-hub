@@ -250,7 +250,7 @@ def get_agent_card() -> dict:
         capabilities=capabilities,
         endpoints=endpoint,
         metadata={
-            "model_support": ["openai", "mistral", "ollama"],
+            "model_support": ["ollama"],
             "vector_stores": ["oracle_db", "chromadb"],
             "document_types": ["pdf", "web", "repository"],
             "reasoning_modes": ["standard", "chain_of_thought"],

@@ -2,7 +2,9 @@ from typing import List, Dict, Any
 from .store import VectorStore
 from .agents.agent_factory import create_agents, normalize_findings
 import argparse
+import copy
 import logging
+import threading
 import time
 import json
 try:
@@ -245,6 +247,7 @@ class LocalRAGAgent:
         self._checkpointer = checkpointer
         self._graph_store = graph_store
         self._graph_persistence_resolved = checkpointer is not None or graph_store is not None
+        self._persistence_lock = threading.Lock()
 
     @property
     def agent_memory(self):
@@ -261,16 +264,19 @@ class LocalRAGAgent:
         return self._agent_memory or None
 
     def _graph_persistence(self):
-        """(checkpointer, store) for LangGraph; either may be None."""
+        """Shared (checkpointer, store) for LangGraph; either may be None."""
         if not self._graph_persistence_resolved:
-            self._graph_persistence_resolved = True
-            try:
-                from .cot_graph import build_oracle_checkpointer, build_oracle_store
+            with self._persistence_lock:
+                if not self._graph_persistence_resolved:
+                    try:
+                        from .cot_graph import get_graph_persistence
 
-                self._checkpointer = build_oracle_checkpointer()
-                self._graph_store = build_oracle_store()
-            except Exception as e:
-                logger.warning(f"LangGraph Oracle persistence unavailable: {e}")
+                        persistence = get_graph_persistence()
+                        self._checkpointer = persistence.checkpointer
+                        self._graph_store = persistence.store
+                    except Exception as e:
+                        logger.warning(f"LangGraph Oracle persistence unavailable: {e}")
+                    self._graph_persistence_resolved = True
         return self._checkpointer, self._graph_store
     
     def process_query(self, query: str, task_id: str = None,
@@ -314,8 +320,9 @@ class LocalRAGAgent:
                     task_id: str = None, user_id: str = None, use_langgraph: bool = None) -> Dict[str, Any]:
         """Async query method for A2A protocol compatibility.
 
-        Temporarily overrides instance collection/use_cot settings for this request,
-        then delegates to the synchronous process_query() via an executor.
+        Runs the synchronous process_query() via an executor on a shallow copy
+        with per-request collection/use_cot/langgraph overrides, so concurrent
+        calls on a shared agent are isolated.
         """
         import asyncio
 
@@ -331,26 +338,19 @@ class LocalRAGAgent:
             'general': 'General Knowledge',
         }
 
-        orig_collection = self.collection
-        orig_use_cot = self.use_cot
-        orig_use_langgraph = self.use_langgraph
+        # Per-request overrides run on a shallow copy so concurrent callers of
+        # one shared agent never observe each other's collection/CoT state.
+        request_agent = copy.copy(self)
+        if collection:
+            request_agent.collection = collection_map.get(collection, collection)
+        request_agent.use_cot = use_cot
+        if use_langgraph is not None:
+            request_agent.use_langgraph = use_langgraph
 
-        try:
-            if collection:
-                self.collection = collection_map.get(collection, collection)
-            self.use_cot = use_cot
-            if use_langgraph is not None:
-                self.use_langgraph = use_langgraph
-
-            loop = asyncio.get_event_loop()
-            result = await loop.run_in_executor(
-                None, lambda: self.process_query(query, task_id=task_id, user_id=user_id)
-            )
-            return result
-        finally:
-            self.collection = orig_collection
-            self.use_cot = orig_use_cot
-            self.use_langgraph = orig_use_langgraph
+        loop = asyncio.get_event_loop()
+        return await loop.run_in_executor(
+            None, lambda: request_agent.process_query(query, task_id=task_id, user_id=user_id)
+        )
 
     async def process_document(self, document_type: str, content: str, metadata: dict = None) -> Dict[str, Any]:
         """Process and store a document in the vector store (A2A protocol)."""

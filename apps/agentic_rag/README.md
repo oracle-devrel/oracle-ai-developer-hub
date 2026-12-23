@@ -52,12 +52,14 @@ Here you can find a result of using Chain of Thought (CoT) reasoning:
 
 #### Setup
 
-1. Clone the repository and install dependencies:
+1. Clone the repository and install dependencies with Python 3.12 (the Docker image uses the same version):
 
     ```bash
     git clone https://github.com/oracle-devrel/oracle-ai-developer-hub.git
     cd oracle-ai-developer-hub/apps/agentic_rag
-    pip install -r requirements.txt
+    python3.12 -m venv .venv
+    source .venv/bin/activate
+    python -m pip install -r requirements.txt
     ```
 
 2. Start the Ollama service
@@ -182,8 +184,14 @@ Open WebUI provides a modern, feature-rich chat interface that connects to the s
 #### Installation
 
 ```bash
-pip install open-webui
+python openwebui_app.py --install
 ```
+
+This installs and starts Open WebUI in a separate environment under
+`~/.local/share/agentic-rag/open-webui` unless `open-webui` is already on `PATH`.
+Do not install it in the API environment: its `cryptography` pin conflicts with
+Oracle AI Agent Memory. The unified launcher uses the same isolated installer.
+Use `python run_app.py --api-only` if you only need the bundled workbench.
 
 #### Starting Open WebUI
 
@@ -409,6 +417,7 @@ You can deploy the application using Docker. This ensures a consistent environme
    docker run -d \
      --network=host \
      --gpus all \
+     -v "$PWD/config.yaml:/app/config.yaml:ro" \
      --name agentic-rag \
      agentic-rag
 
@@ -416,6 +425,7 @@ You can deploy the application using Docker. This ensures a consistent environme
    # Note: May require DNS configuration if container cannot access host/internet
    # docker run -d \
    #   --gpus all \
+   #   -v "$PWD/config.yaml:/app/config.yaml:ro" \
    #   -p 8000:8000 \
    #   -p 11434:11434 \
    #   --name agentic-rag \
@@ -1192,6 +1202,18 @@ working exactly as before. A2A remains the external protocol either way.
 (`task_id` from `document.query` / `agent.query`, or generated): the user
 query, the planner/reasoner turns and the final answer are stored with
 `thread.add_messages(...)`, plus a short fact via `thread.add_memory(...)`.
+
+The workbench generates a random `user_id` per browser tab session. Reloading
+the tab preserves recall. API clients must supply a stable `user_id` for
+cross-request recall; omitted IDs get a fresh scope per request. Use a unique
+`task_id` per task, shared only across that task's agent calls. The Trace panel
+shows **Thread** only after a successful Agent Memory write.
+
+These IDs separate demo sessions, **not** authenticated users. Keep the demo
+local. Before sharing it, enforce authentication and bind user and task IDs
+to the authenticated principal on the server, or disable Agent Memory with
+`AGENTIC_RAG_AGENT_MEMORY=0`.
+
 Before planning, the planner recalls prior tasks for the same `user_id`:
 
 ```python
@@ -1217,13 +1239,16 @@ used, so no extra model or API key is required. Responses gain additive
 `StateGraph` (`planner -> researcher -> reasoner -> synthesizer`), compiled
 with an `OracleSaver` checkpointer and an `OracleStore` for cross-thread
 task records, both in Oracle AI Database. A run is checkpointed under its
-A2A `task_id` so it can resume from its checkpoint:
+A2A `task_id`. Use `get_state` to inspect saved state. Sending another query
+starts a new run; these endpoints do not automatically resume interrupted work:
 
 ```python
 from langgraph_oracledb.checkpoint.oracle import OracleSaver
 from langgraph_oracledb.store.oracle import OracleStore
 graph = build_cot_graph(agents, checkpointer=OracleSaver(conn), store=OracleStore(conn))
-graph.invoke(state, config={"configurable": {"thread_id": task_id}})
+config = {"configurable": {"thread_id": task_id}}
+graph.invoke(state, config=config)
+saved = graph.get_state(config)
 ```
 
 Enable with `AGENTIC_RAG_LANGGRAPH=1`, `LocalRAGAgent(use_langgraph=True)`,

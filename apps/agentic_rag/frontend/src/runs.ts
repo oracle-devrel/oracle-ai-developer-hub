@@ -13,7 +13,18 @@ import type {
 
 export type RoleKey = "planner" | "researcher" | "reasoner" | "synthesizer";
 
-export const USER_ID = "agentic-rag-user";
+// Keep recall across reloads without sharing the demo's identity across browsers.
+function sessionUserId(): string {
+  const key = "agentic-rag.user";
+  const existing = sessionStorage.getItem(key);
+  if (existing) return existing;
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  const id = "web-" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  sessionStorage.setItem(key, id);
+  return id;
+}
+
+export const USER_ID = sessionUserId();
 
 const ROLE_ORDER: RoleKey[] = ["planner", "researcher", "reasoner", "synthesizer"];
 const ROLE_NAMES: Record<RoleKey, string> = {
@@ -182,7 +193,7 @@ function failRun(run: RunState, error: unknown, onUpdate: (run: RunState) => voi
 }
 
 function captureThread(run: RunState, result: Record<string, unknown>): void {
-  const thread = result.memory_thread_id ?? result.thread_id ?? result.task_id;
+  const thread = result.memory_thread_id;
   if (typeof thread === "string" && thread.trim()) {
     run.memoryThreadId = thread;
   }

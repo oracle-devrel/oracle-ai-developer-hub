@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Play, RefreshCw } from "lucide-react";
 import { a2a, discoverAgentCards, getA2AHealth, getMainAgentCard } from "../api";
 import { Notice, StatusDot, formatNumber } from "../components/ui";
+import { USER_ID } from "../runs";
 import type { AgentCard, CollectionKey } from "../types";
 
 const COLLECTIONS: CollectionKey[] = ["PDF", "Web", "Repository", "General"];
@@ -93,6 +94,7 @@ export function AgentsView() {
     try {
       const result = await a2a("document.query", {
         query: query.trim(),
+        user_id: USER_ID,
         collection,
         use_cot: useCot,
         max_results: 5,

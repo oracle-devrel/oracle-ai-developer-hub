@@ -7,6 +7,7 @@ JSON-RPC 2.0 requests and routes them to appropriate methods.
 import asyncio
 import logging
 import os
+import uuid
 import yaml
 from .a2a_models import A2AResponse, A2AError, DocumentUploadParams, AgentCard
 from .task_manager import TaskManager
@@ -185,10 +186,8 @@ class A2AHandler:
             use_cot = params.get('use_cot', False)
             max_results = params.get('max_results', 3)
             # One Agent Memory thread + LangGraph checkpoint per A2A task.
-            import uuid
-
             task_id = params.get('task_id') or f"task-{uuid.uuid4().hex[:12]}"
-            user_id = params.get('user_id')
+            user_id = params.get('user_id') or f"anonymous-{uuid.uuid4().hex}"
             use_langgraph = params.get('use_langgraph')
 
             if not query:
@@ -346,10 +345,11 @@ class A2AHandler:
                 context_str = '\n'.join(str(c) for c in context)
                 user_prompt += f'\n\nContext:\n{context_str}'
 
-            # Planner recalls prior tasks for this user from Agent Memory.
+            # An anonymous request must never recall another caller's tasks.
+            user_id = params.get('user_id') or f"anonymous-{uuid.uuid4().hex}"
             memory = self.agent_memory or getattr(self.rag_agent, 'agent_memory', None)
             if memory is not None and 'planner' in agent_id:
-                recalled = memory.recall(query, user_id=params.get('user_id'))
+                recalled = memory.recall(query, user_id=user_id)
                 if recalled:
                     user_prompt += '\n\nRecalled from prior tasks:\n' + '\n'.join(
                         f'- {m}' for m in recalled
@@ -377,16 +377,14 @@ class A2AHandler:
                     status='success',
                 )
 
-            # Augment the event log with an Agent Memory thread per task.
-            memory = self.agent_memory or getattr(self.rag_agent, 'agent_memory', None)
+            # The agent response is the answer, not an additional intermediate turn.
             memory_thread_id = None
             if memory is not None:
                 memory_thread_id = memory.record_task(
                     params.get('task_id'),
                     query,
                     response_text,
-                    user_id=params.get('user_id'),
-                    turns=[{'agent': agent_id, 'content': response_text}],
+                    user_id=user_id,
                 )
 
             # Build response with agent-type-specific keys for frontend compatibility

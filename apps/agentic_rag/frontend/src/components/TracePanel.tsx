@@ -193,7 +193,7 @@ export function TracePanel({
               </ul>
             </div>
           )}
-          {active && <p className="trace-footnote">Run in progress · thread recorded per task</p>}
+          {active && <p className="trace-footnote">Run in progress</p>}
         </footer>
       ) : (
         <footer className="trace-footer">

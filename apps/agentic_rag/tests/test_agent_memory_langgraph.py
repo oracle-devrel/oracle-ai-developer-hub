@@ -126,6 +126,34 @@ def test_record_task_reuses_existing_thread():
     assert len(client.threads["task-1"].messages) == 4
 
 
+def test_reused_task_cannot_append_to_another_users_thread():
+    client = FakeMemoryClient()
+    memory = AgentMemory(client)
+    memory.record_task("same-id", "q1", "a1", user_id="alice")
+    assert memory.record_task("same-id", "q2", "a2", user_id="bob") is None
+    thread = client.threads["same-id"]
+    assert [m["content"] for m in thread.messages] == ["q1", "a1"]
+    assert len(thread.memories) == 1
+
+
+def test_a2a_agent_records_one_response_and_isolates_anonymous_calls():
+    from src.a2a_handler import A2AHandler
+
+    client = FakeMemoryClient()
+    handler = A2AHandler(SimpleNamespace(agent_memory=AgentMemory(client)), vector_store=None)
+    handler._call_ollama_api = lambda *args: "result"
+    owners = set()
+    for task in ("first", "second"):
+        result = asyncio.run(handler.handle_agent_query(
+            {"agent_id": "reasoner_agent_v1", "query": "q", "task_id": task}
+        ))
+        thread = client.threads[result["memory_thread_id"]]
+        owners.add(thread.user_id)
+        assert [m["content"] for m in thread.messages] == ["q", "result"]
+        assert len(thread.memories) == 1
+    assert len(owners) == 2
+
+
 def test_recall_scopes_search_to_user():
     pytest.importorskip("oracleagentmemory")
     client = FakeMemoryClient(
@@ -190,7 +218,7 @@ def test_langgraph_cot_runs_all_four_agents():
     assert "finding for 1. step one" in result["answer"]
 
 
-def test_langgraph_checkpoint_resumes_by_thread_id():
+def test_langgraph_checkpoint_can_be_read_by_thread_id():
     pytest.importorskip("langgraph")
     from langgraph.checkpoint.memory import MemorySaver
 
@@ -201,7 +229,7 @@ def test_langgraph_checkpoint_resumes_by_thread_id():
     config = {"configurable": {"thread_id": "task-resume"}}
     final = app.invoke({"query": "q", "context": []}, config=config)
     assert final["answer"]
-    # State is retrievable afterwards under the same thread id (resume point).
+    # State is retrievable afterwards under the same thread id.
     state = app.get_state(config)
     assert state.values["answer"] == final["answer"]
     assert state.values["plan"] == final["plan"]

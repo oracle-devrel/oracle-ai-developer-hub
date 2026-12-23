@@ -3,6 +3,7 @@ import json
 import os
 import time
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import List, Optional
 
@@ -71,18 +72,26 @@ except Exception:
     def agent_memory_enabled() -> bool:
         return False
 
-try:
-    from .cot_graph import langgraph_enabled
-except Exception:
-
-    def langgraph_enabled() -> bool:
-        return False
+from .cot_graph import close_graph_persistence, langgraph_enabled
 
 # Load environment variables
 load_dotenv()
 
-# Initialize FastAPI app
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    try:
+        yield
+    finally:
+        try:
+            if agent_memory is not None:
+                agent_memory.close()
+        finally:
+            close_graph_persistence()
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Agentic RAG API with A2A Protocol",
     description="API for processing PDFs and answering queries using an agentic RAG system with Agent2Agent (A2A) protocol support",
     version="1.0.0"
@@ -363,7 +372,10 @@ async def query(request: QueryRequest):
             
         if request.use_langgraph is not None:
             rag_agent.use_langgraph = request.use_langgraph
-        response = rag_agent.process_query(request.query, task_id=request.task_id, user_id=request.user_id)
+        response = rag_agent.process_query(
+            request.query, task_id=request.task_id,
+            user_id=request.user_id or f"anonymous-{uuid.uuid4().hex}",
+        )
         if isinstance(response, dict):
             response = dict(response)
             steps = response.get("reasoning_steps")

@@ -3,9 +3,12 @@
 The classic CoT path in ``local_rag_agent`` calls Planner -> Researcher ->
 Reasoner -> Synthesizer imperatively. This module expresses the same four
 agents (``src/agents/agent_factory.py``) as a LangGraph ``StateGraph`` so a
-run is checkpointed in Oracle AI Database via ``OracleSaver`` and can resume
-by ``thread_id`` (= A2A task id) after a crash or pause. ``OracleStore``
-keeps a cross-thread record of finished tasks per user.
+run is checkpointed in Oracle AI Database via ``OracleSaver`` under
+``thread_id`` (= A2A task id). ``OracleStore`` keeps a cross-thread record of
+finished tasks per user. Checkpoints remain available while the process runs
+and across restarts for callers that explicitly inspect or continue a thread;
+the service does not automatically replay or resume a task after a crash or
+restart.
 
 A2A stays the external protocol; LangGraph is internal orchestration only.
 
@@ -14,12 +17,20 @@ Feature-flagged and degrading: ``AGENTIC_RAG_LANGGRAPH=1`` (or
 ``langgraph-oracledb`` are missing or the database is unreachable, the graph
 still runs with an in-memory checkpointer, and if graph construction itself
 fails the caller falls back to the classic CoT path.
+
+Persistence lifetime: the application owns one shared connection pool and one
+``OracleSaver``/``OracleStore`` pair created lazily by
+``get_graph_persistence()``; schema ``setup()`` runs once. Each
+checkpoint/store operation acquires its own pooled connection, so concurrent
+requests do not share sessions or transactions. Call
+``close_graph_persistence()`` at shutdown to release the pool.
 """
 from __future__ import annotations
 
 import logging
 import os
-from typing import Any, Callable, Dict, List, Optional, TypedDict
+import threading
+from typing import Any, Dict, List, Optional, TypedDict
 
 logger = logging.getLogger(__name__)
 
@@ -109,16 +120,184 @@ def build_cot_graph(agents: Dict[str, Any], checkpointer=None, store=None):
     return graph.compile(checkpointer=checkpointer, store=store)
 
 
-def build_oracle_checkpointer(connection=None, config: Optional[Dict[str, Any]] = None):
-    """OracleSaver checkpointer, or None if unavailable (never raises)."""
+def _create_oracle_pool(config: Optional[Dict[str, Any]] = None):
+    """Create one connection pool for graph persistence (caller closes it)."""
+    import oracledb
+
+    if config is None:
+        from .db_utils import load_config
+
+        config = load_config()
+
+    username = config.get("ORACLE_DB_USERNAME", "ADMIN")
+    password = config.get("ORACLE_DB_PASSWORD", "")
+    dsn = config.get("ORACLE_DB_DSN", "")
+    if not password or not dsn:
+        raise ValueError("Oracle DB credentials not found in config.yaml.")
+
+    pool_min = int(config.get("ORACLE_DB_POOL_MIN", os.getenv("ORACLE_DB_POOL_MIN", 1)))
+    pool_max = int(config.get("ORACLE_DB_POOL_MAX", os.getenv("ORACLE_DB_POOL_MAX", 8)))
+    kwargs: Dict[str, Any] = {
+        "user": username,
+        "password": password,
+        "dsn": dsn,
+        "min": pool_min,
+        "max": max(pool_min, pool_max),
+    }
+    wallet_path = config.get("ORACLE_DB_WALLET_LOCATION")
+    if wallet_path:
+        kwargs.update(
+            config_dir=wallet_path,
+            wallet_location=wallet_path,
+            wallet_password=config.get("ORACLE_DB_WALLET_PASSWORD"),
+        )
+    return oracledb.create_pool(**kwargs)
+
+
+def _new_oracle_saver(connection):
+    from langgraph_oracledb.checkpoint.oracle import OracleSaver
+
+    return OracleSaver(connection)
+
+
+def _new_oracle_store(connection):
+    from langgraph_oracledb.store.oracle import OracleStore
+
+    return OracleStore(connection)
+
+
+def _close_quietly(obj, label: str) -> None:
+    if obj is None:
+        return
+    close = getattr(obj, "close", None)
+    if not callable(close):
+        return
     try:
-        from langgraph_oracledb.checkpoint.oracle import OracleSaver
+        close()
+    except Exception as exc:  # pragma: no cover - defensive shutdown path
+        logger.warning("Error closing %s: %s", label, exc)
 
-        if connection is None:
-            from .db_utils import get_db_connection, load_config
 
-            connection = get_db_connection(config or load_config())
-        saver = OracleSaver(connection)
+class GraphPersistence:
+    """Shared Oracle checkpoint/store handles backed by one connection pool.
+
+    The pool is passed to both ``OracleSaver`` and ``OracleStore``. Each
+    operation acquires its own pooled connection, so concurrent requests never
+    share a session or commit each other's transaction. ``close()`` is
+    idempotent and releases the pool.
+    """
+
+    def __init__(self, checkpointer=None, store=None, pool=None):
+        self.checkpointer = checkpointer
+        self.store = store
+        self._pool = pool
+        self._closed = False
+        self._lock = threading.Lock()
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    def close(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            checkpointer, store, pool = self.checkpointer, self.store, self._pool
+            self.checkpointer = None
+            self.store = None
+            self._pool = None
+        _close_quietly(store, "OracleStore")
+        _close_quietly(checkpointer, "OracleSaver")
+        _close_quietly(pool, "Oracle connection pool")
+
+
+_graph_persistence_lock = threading.RLock()
+_graph_persistence: Optional[GraphPersistence] = None
+
+
+def _build_graph_persistence(config: Optional[Dict[str, Any]]) -> GraphPersistence:
+    pool = None
+    try:
+        try:
+            pool = _create_oracle_pool(config)
+        except Exception as exc:
+            logger.warning(
+                "Oracle graph persistence unavailable (%s); using in-memory checkpoints",
+                exc,
+            )
+            return GraphPersistence()
+
+        checkpointer = None
+        try:
+            checkpointer = _new_oracle_saver(pool)
+            checkpointer.setup()
+            logger.info("LangGraph checkpointer: OracleSaver (Oracle AI Database)")
+        except Exception as exc:
+            logger.warning("OracleSaver unavailable (%s); checkpoints not persisted", exc)
+            checkpointer = None
+
+        store = None
+        try:
+            store = _new_oracle_store(pool)
+            store.setup()
+            logger.info("LangGraph store: OracleStore (Oracle AI Database)")
+        except Exception as exc:
+            logger.warning("OracleStore unavailable (%s); cross-thread store off", exc)
+            store = None
+
+        if checkpointer is None and store is None:
+            _close_quietly(pool, "Oracle connection pool")
+            pool = None
+
+        return GraphPersistence(checkpointer, store, pool)
+    except Exception as exc:
+        logger.warning(
+            "LangGraph Oracle persistence init failed (%s); using in-memory checkpoints",
+            exc,
+        )
+        _close_quietly(pool, "Oracle connection pool")
+        return GraphPersistence()
+
+
+def get_graph_persistence(config: Optional[Dict[str, Any]] = None) -> GraphPersistence:
+    """Process-wide GraphPersistence, built lazily once (never raises).
+
+    A failed build is cached as an unavailable persistence (no Oracle handles)
+    so request paths degrade to the in-memory checkpointer without retrying
+    connections on every request. Call ``close_graph_persistence()`` to reset
+    the singleton (and release the pool) before building a new one.
+    """
+    global _graph_persistence
+    with _graph_persistence_lock:
+        if _graph_persistence is not None and not _graph_persistence.closed:
+            return _graph_persistence
+        _graph_persistence = _build_graph_persistence(config)
+        return _graph_persistence
+
+
+def close_graph_persistence() -> None:
+    """Explicit shutdown: close Oracle handles/pool and reset the singleton."""
+    global _graph_persistence
+    with _graph_persistence_lock:
+        persistence = _graph_persistence
+        _graph_persistence = None
+    if persistence is not None:
+        persistence.close()
+
+
+def build_oracle_checkpointer(connection=None, config: Optional[Dict[str, Any]] = None):
+    """OracleSaver checkpointer, or None if unavailable (never raises).
+
+    With an existing ``connection`` the saver uses it directly and the caller
+    retains ownership of that connection. With ``connection=None`` this returns
+    the shared managed checkpointer (one pool, one schema setup); close it via
+    ``close_graph_persistence()``.
+    """
+    if connection is None:
+        return get_graph_persistence(config).checkpointer
+    try:
+        saver = _new_oracle_saver(connection)
         saver.setup()
         logger.info("LangGraph checkpointer: OracleSaver (Oracle AI Database)")
         return saver
@@ -128,15 +307,17 @@ def build_oracle_checkpointer(connection=None, config: Optional[Dict[str, Any]] 
 
 
 def build_oracle_store(connection=None, config: Optional[Dict[str, Any]] = None):
-    """OracleStore for cross-thread task records, or None (never raises)."""
+    """OracleStore for cross-thread task records, or None (never raises).
+
+    With an existing ``connection`` the store uses it directly and the caller
+    retains ownership of that connection. With ``connection=None`` this returns
+    the shared managed store (one pool, one schema setup); close it via
+    ``close_graph_persistence()``.
+    """
+    if connection is None:
+        return get_graph_persistence(config).store
     try:
-        from langgraph_oracledb.store.oracle import OracleStore
-
-        if connection is None:
-            from .db_utils import get_db_connection, load_config
-
-            connection = get_db_connection(config or load_config())
-        store = OracleStore(connection)
+        store = _new_oracle_store(connection)
         store.setup()
         logger.info("LangGraph store: OracleStore (Oracle AI Database)")
         return store
@@ -155,7 +336,11 @@ def run_cot_graph(
     store=None,
     user_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Run the CoT graph for one task; checkpointed under ``thread_id``."""
+    """Run the CoT graph for one task; checkpointed under ``thread_id``.
+
+    A call starts a fresh graph invocation; persisted checkpoints are kept for
+    explicit inspection/resumption by callers, not automatic replay.
+    """
     # "oracle" only for a real OracleSaver; any other saver (or the MemorySaver
     # fallback below) is not durable across restarts.
     checkpoint_backend = "oracle" if type(checkpointer).__name__ == "OracleSaver" else "memory"

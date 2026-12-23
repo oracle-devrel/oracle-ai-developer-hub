@@ -11,7 +11,8 @@ python-multipart
 torch
 pyyaml
 trafilatura
-open-webui>=0.13.3  # lower bound, same reason
+# Open WebUI runs in its own virtualenv (openwebui_app.py): its cryptography
+# pin conflicts with oracleagentmemory.
 lxml_html_clean
 langchain
 gitingest
@@ -20,6 +21,9 @@ oracledb<26  # 26.x raises DPY-3013 (str to CLOB) in langchain-oracledb's Oracle
 sentence-transformers
 pytest
 pytest-asyncio
+requests
+rich
+questionary
 agent-reasoning
 oracleagentmemory>=26.11  # Oracle AI Agent Memory: one thread per A2A task (src/agent_memory.py)
 langgraph>=1.0  # LangGraph CoT variant (src/cot_graph.py); A2A stays the external protocol

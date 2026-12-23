@@ -35,7 +35,6 @@ from typing import Any, Dict, List, Optional, Sequence
 logger = logging.getLogger(__name__)
 
 ENV_FLAG = "AGENTIC_RAG_AGENT_MEMORY"
-DEFAULT_USER_ID = "agentic-rag-user"
 
 
 def agent_memory_enabled() -> bool:
@@ -125,13 +124,23 @@ class AgentMemory:
     should use :func:`build_agent_memory`.
     """
 
-    def __init__(self, client: Any, default_user_id: str = DEFAULT_USER_ID):
+    def __init__(self, client: Any, default_user_id: Optional[str] = None, *, owned_connection=None):
         self._client = client
-        self.default_user_id = default_user_id
+        self._owned_connection = owned_connection
+        self.default_user_id = default_user_id or f"local-{uuid.uuid4().hex}"
 
     @property
     def client(self):
         return self._client
+
+    def close(self):
+        """Stop the SDK before releasing a connection created by this wrapper."""
+        try:
+            self._client.close()
+        finally:
+            if self._owned_connection is not None:
+                self._owned_connection.close()
+                self._owned_connection = None
 
     def recall(self, query: str, user_id: Optional[str] = None,
                max_results: int = 3) -> List[str]:
@@ -158,14 +167,17 @@ class AgentMemory:
 
     def _thread(self, task_id: str, user_id: str):
         try:
-            return self._client.create_thread(
+            thread = self._client.create_thread(
                 thread_id=task_id,
                 user_id=user_id,
                 metadata={"source": "agentic_rag", "a2a_task_id": task_id},
             )
         except Exception:
             # Thread already exists (retry / second turn of the same task).
-            return self._client.get_thread(task_id)
+            thread = self._client.get_thread(task_id)
+        if thread.user_id != user_id:
+            raise ValueError("This task belongs to another memory scope")
+        return thread
 
     def record_task(
         self,
@@ -219,11 +231,12 @@ def build_agent_memory(connection=None, config: Optional[Dict[str, Any]] = None,
     except ImportError:
         logger.warning("oracleagentmemory not installed; Agent Memory disabled")
         return None
+    owned_connection = None
     try:
         if connection is None:
             from .db_utils import get_db_connection, load_config
 
-            connection = get_db_connection(config or load_config())
+            connection = owned_connection = get_db_connection(config or load_config())
         client = OracleAgentMemory(
             connection=connection,
             embedder=embedder or _make_embedder(connection),
@@ -234,7 +247,9 @@ def build_agent_memory(connection=None, config: Optional[Dict[str, Any]] = None,
             memory_store_id=os.getenv("AGENTIC_RAG_MEMORY_STORE_ID", "agentic_rag"),
         )
         logger.info("Oracle AI Agent Memory enabled (one thread per A2A task)")
-        return AgentMemory(client)
+        return AgentMemory(client, owned_connection=owned_connection)
     except Exception as exc:
+        if owned_connection is not None:
+            owned_connection.close()
         logger.warning("Agent Memory unavailable, continuing without it: %s", exc)
         return None

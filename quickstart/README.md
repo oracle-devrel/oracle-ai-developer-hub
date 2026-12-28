@@ -173,7 +173,8 @@ The first run took about 8 seconds. A second run takes under a second and prints
   suitable `USERS` tablespace, so the script creates nothing there.
 - It creates `quickstart`, or resets its password to `ORACLE_PWD`, and grants it `create session`,
   `create table`, `create view`, `create sequence`, `create trigger`, `create procedure`,
-  `create property graph` and `create mining model`. Each one is needed by at least one script.
+  `create property graph`, `create mining model` and `create job`. Each one is needed by at least
+  one script.
 - It loads the model `ALL_MINILM_L12_V2` (384 dimensions) from the URL in Oracle's documentation
   into the `quickstart` schema, binding the bytes as a BLOB. It needs no server directory and no
   `docker cp`. The download is cached in the system temp directory.

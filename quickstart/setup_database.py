@@ -45,7 +45,8 @@ MODEL_METADATA = {
 }
 WAIT_SECONDS = 300
 # The smallest set that lets every script here run. Agent Memory creates tables with identity
-# columns, a trigger, a property graph and a PL/SQL package; hybrid search creates views.
+# columns, a trigger, a property graph, a PL/SQL package and a cleanup job; hybrid search
+# creates views.
 GRANTS = [
     "create session",
     "create table",
@@ -55,6 +56,7 @@ GRANTS = [
     "create procedure",
     "create property graph",
     "create mining model",
+    "create job",
 ]
 
 

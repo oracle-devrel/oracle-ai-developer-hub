@@ -3,8 +3,7 @@
 Provides fixtures for integration tests that need real services:
 - Oracle DB (via docker-compose.test.yml or ORACLE_DB_* env vars)
 - Ollama (local install or OLLAMA_HOST env var)
-- Backend FastAPI server (subprocess)
-- Gradio UI (subprocess)
+- Backend FastAPI server (subprocess, serving the built web UI)
 - Playwright browser (sync API)
 
 Integration tests are marked with @pytest.mark.integration and auto-skip
@@ -18,7 +17,6 @@ Environment variables recognized:
     OLLAMA_HOST (default: http://127.0.0.1:11434)
     OLLAMA_TEST_MODEL (default: gemma3:270m)
     AGENTIC_RAG_BACKEND_URL (override the autostart backend)
-    AGENTIC_RAG_GRADIO_URL (override the autostart gradio)
 """
 from __future__ import annotations
 
@@ -31,7 +29,13 @@ import time
 from pathlib import Path
 
 import pytest
-from langchain_core.embeddings import Embeddings
+
+try:
+    from langchain_core.embeddings import Embeddings
+except ImportError:
+    # The smoke suite runs with only pytest installed; only the integration
+    # fixtures use DeterministicEmbedding, and they need the full requirements.
+    Embeddings = object
 
 # ---------------------------------------------------------------------------
 # Path setup: make src/ importable for all tests in this project.
@@ -238,7 +242,7 @@ def ollama_test_model(ollama_available, ollama_host) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Backend + Gradio subprocess fixtures.
+# Backend subprocess fixture.
 # ---------------------------------------------------------------------------
 def _wait_for_http(url: str, timeout: float = 60.0) -> bool:
     import urllib.request
@@ -293,38 +297,6 @@ def backend_server(oracle_available, ollama_available):
             proc.terminate()
             out, _ = proc.communicate(timeout=5)
             pytest.skip(f"Backend failed to start:\n{out.decode(errors='ignore')[-2000:]}")
-        yield url
-    finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-
-
-@pytest.fixture(scope="session")
-def gradio_server(backend_server):
-    """Launch the Gradio UI as a subprocess. Depends on backend_server."""
-    override = os.environ.get("AGENTIC_RAG_GRADIO_URL")
-    if override:
-        yield override.rstrip("/")
-        return
-
-    port = _free_port()
-    env = {**os.environ, **_oracle_config_from_env()}
-    proc = subprocess.Popen(
-        [sys.executable, "run_app.py", "--gradio", "--gradio-port", str(port)],
-        cwd=str(_APP_ROOT),
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-    )
-    url = f"http://127.0.0.1:{port}"
-    try:
-        if not _wait_for_http(url, timeout=90):
-            proc.terminate()
-            out, _ = proc.communicate(timeout=5)
-            pytest.skip(f"Gradio failed to start:\n{out.decode(errors='ignore')[-2000:]}")
         yield url
     finally:
         proc.terminate()

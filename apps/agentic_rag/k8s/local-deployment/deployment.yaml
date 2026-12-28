@@ -29,8 +29,8 @@ spec:
             cpu: "4"
             ephemeral-storage: "100Gi"
         ports:
-        - containerPort: 7860
-          name: gradio
+        - containerPort: 8000
+          name: http
         - containerPort: 11434
           name: ollama-api
         volumeMounts:

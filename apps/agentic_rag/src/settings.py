@@ -6,8 +6,10 @@ Provides endpoints to configure:
 - Model parameters
 - System preferences
 """
+import asyncio
 import os
 from typing import List, Optional
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
@@ -27,6 +29,12 @@ class SettingsResponse(BaseModel):
 
 
 class UpdateModelRequest(BaseModel):
+    model_name: str
+
+    model_config = {"protected_namespaces": ()}
+
+
+class PullModelRequest(BaseModel):
     model_name: str
 
     model_config = {"protected_namespaces": ()}
@@ -123,6 +131,65 @@ async def list_available_models():
         "models": models,
         "count": len(models),
         "current": _current_settings["model_name"],
+    }
+
+
+@router.post("/pull")
+async def pull_model(request: PullModelRequest):
+    """Pull an Ollama model and report when it is available."""
+    model_name = request.model_name.strip()
+    if not model_name:
+        raise HTTPException(status_code=400, detail="Model name is required")
+    try:
+        import ollama
+    except ImportError as e:
+        raise HTTPException(status_code=503, detail="ollama package is not installed") from e
+
+    def _pull() -> tuple[bool, str]:
+        try:
+            models_response = ollama.list()
+            model_list = (
+                models_response.models
+                if hasattr(models_response, "models")
+                else models_response.get("models", [])
+            )
+            existing = []
+            for model in model_list:
+                if hasattr(model, "model"):
+                    existing.append(model.model)
+                elif isinstance(model, dict) and "name" in model:
+                    existing.append(model["name"])
+                else:
+                    existing.append(str(model))
+            if model_name in existing or f"{model_name}:latest" in existing:
+                return True, "available"
+        except Exception:
+            existing = []
+
+        status = "success"
+        for progress in ollama.pull(model_name, stream=True):
+            if isinstance(progress, dict):
+                status = progress.get("status", status)
+            elif hasattr(progress, "status"):
+                status = progress.status
+        return False, status
+
+    try:
+        already_available, status = await asyncio.to_thread(_pull)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Model pull failed: {str(e)}") from e
+
+    message = (
+        f"Model {model_name} is already available"
+        if already_available
+        else f"Pulled {model_name}"
+    )
+    return {
+        "success": True,
+        "model": model_name,
+        "already_available": already_available,
+        "status": status,
+        "message": message,
     }
 
 

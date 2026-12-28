@@ -50,23 +50,6 @@ class RAGReasoningEnsemble:
             collection="PDF"
         )
     """
-    STRATEGY_ICONS = {
-        'standard': '📝',
-        'cot': '🔗',
-        'chain_of_thought': '🔗',
-        'tot': '🌳',
-        'tree_of_thoughts': '🌳',
-        'react': '🛠️',
-        'self_reflection': '🪞',
-        'reflection': '🪞',
-        'consistency': '🔄',
-        'self_consistency': '🔄',
-        'decomposed': '🧩',
-        'least_to_most': '📈',
-        'ltm': '📈',
-        'recursive': '🔁',
-        'rlm': '🔁',
-    }
     STRATEGY_NAMES = {
         'standard': 'Standard',
         'cot': 'Chain-of-Thought',
@@ -118,10 +101,6 @@ class RAGReasoningEnsemble:
     def get_strategy_display_name(self, strategy):
         """Get human-readable name for strategy."""
         return self.STRATEGY_NAMES.get(strategy, strategy.title())
-
-    def get_strategy_icon(self, strategy):
-        """Get emoji icon for strategy."""
-        return self.STRATEGY_ICONS.get(strategy, '🤖')
 
     async def run(
         self,
@@ -175,28 +154,25 @@ class RAGReasoningEnsemble:
                 log_event('rag', 'No relevant context found, proceeding without RAG')
         log_event('strategy_start', 'Launching strategies in parallel...')
         for strategy in strategies:
-            icon = self.get_strategy_icon(strategy)
             name = self.get_strategy_display_name(strategy)
-            log_event('strategy_start', f'{icon} {name}: Starting...')
+            log_event('strategy_start', f'{name}: starting')
         result = await self.ensemble.run(augmented_query, strategies, config)
         for resp in result['all_responses']:
-            icon = self.get_strategy_icon(resp['strategy'])
             name = self.get_strategy_display_name(resp['strategy'])
             duration = resp['duration_ms'] / 1000
             if resp.get('error'):
-                log_event('strategy_complete', f'❌ {name}: Failed', {
+                log_event('strategy_complete', f'{name}: failed', {
                     'error': True,
                 })
                 continue
-            log_event('strategy_complete', f'✅ {name}: Complete ({duration:.1f}s)', {
+            log_event('strategy_complete', f'{name}: complete ({duration:.1f}s)', {
                 'duration_ms': resp['duration_ms'],
             })
         if result['voting_details']:
-            log_event('voting', f'Clustering {len(result["all_responses"])} responses...')
+            log_event('voting', f'Clustering {len(result["all_responses"])} responses')
             winner = result['winner']
-            icon = self.get_strategy_icon(winner['strategy'])
             name = self.get_strategy_display_name(winner['strategy'])
-            log_event('voting', f'🏆 Winner: {name} ({winner["vote_count"]}/{len(result["all_responses"])} votes)')
+            log_event('voting', f'Winner: {name} ({winner["vote_count"]}/{len(result["all_responses"])} votes)')
         total_duration = (time.time() - start_time) * 1000
         log_event('complete', f'Ensemble complete ({total_duration / 1000:.1f}s total)')
         if self.event_logger:
@@ -257,20 +233,18 @@ class RAGReasoningEnsemble:
                 yield make_event('rag', 'No relevant context found')
         yield make_event('strategy_start', 'Launching strategies in parallel...')
         for strategy in strategies:
-            icon = self.get_strategy_icon(strategy)
             name = self.get_strategy_display_name(strategy)
-            yield make_event('strategy_start', f'{icon} {name}: Starting...')
+            yield make_event('strategy_start', f'{name}: starting')
         result = await self.ensemble.run(augmented_query, strategies, config)
         for resp in result['all_responses']:
-            icon = self.get_strategy_icon(resp['strategy'])
             name = self.get_strategy_display_name(resp['strategy'])
             duration = resp['duration_ms'] / 1000
-            yield make_event('strategy_complete', f'✅ {name}: Complete ({duration:.1f}s)')
+            yield make_event('strategy_complete', f'{name}: complete ({duration:.1f}s)')
         if result['voting_details']:
-            yield make_event('voting', f'Clustering {len(result["all_responses"])} responses...')
+            yield make_event('voting', f'Clustering {len(result["all_responses"])} responses')
             winner = result['winner']
             name = self.get_strategy_display_name(winner['strategy'])
-            yield make_event('voting', f'🏆 Winner: {name} ({winner["vote_count"]} votes)')
+            yield make_event('voting', f'Winner: {name} ({winner["vote_count"]} votes)')
         total_duration = (time.time() - start_time) * 1000
         yield make_event('complete', f'Ensemble complete ({total_duration / 1000:.1f}s)')
         final_result = ReasoningResult(

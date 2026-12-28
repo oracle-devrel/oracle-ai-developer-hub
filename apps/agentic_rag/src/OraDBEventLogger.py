@@ -1,5 +1,6 @@
 from typing import List, Dict, Any, Optional
 import json
+import threading
 import oracledb
 import yaml
 from pathlib import Path
@@ -39,11 +40,18 @@ class OraDBEventLogger:
             raise
 
         self.connection = conn
-        self.cursor = conn.cursor()
+        self._local = threading.local()
         
         # Create tables for event logging
         self._create_tables()
     
+    @property
+    def cursor(self):
+        """One cursor per thread: threads can share the connection, not a cursor."""
+        if not hasattr(self._local, "cursor"):
+            self._local.cursor = self.connection.cursor()
+        return self._local.cursor
+
     def _load_config(self) -> Dict[str, str]:
         """Load configuration from config.yaml"""
         try:
@@ -583,8 +591,6 @@ class OraDBEventLogger:
     
     def close(self):
         """Close database connection"""
-        if self.cursor:
-            self.cursor.close()
         if self.connection:
             self.connection.close()
         print("[EventLogger] Database connection closed")

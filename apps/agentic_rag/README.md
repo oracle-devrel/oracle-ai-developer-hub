@@ -38,12 +38,12 @@ Here you can find a result of using Chain of Thought (CoT) reasoning:
 
 1. Install and run **Ollama** (required for local LLM inference):
    - [Download Ollama](https://ollama.com/download)
-   - Pull the default model:
+   - Pull the default models:
      ```bash
-     ollama pull gemma3:270m
-     # or the 4b model
-     ollama pull gemma3:latest
+     ollama pull qwen3.5:9b    # web UI, Open WebUI and A2A agents
+     ollama pull gemma3:270m   # REST /query and CLI fallback
      ```
+     To use another model, set `DEFAULT_MODEL` in the environment. `SPECIALIZED_AGENT_MODEL` in `config.yaml` sets the A2A agents apart from it.
 
 2. (Optional) For specialized agents, you may pull other Ollama models:
    ```bash
@@ -83,6 +83,12 @@ Here you can find a result of using Chain of Thought (CoT) reasoning:
     grant execute on dbms_vector to raguser;
     grant execute on utl_file to raguser;
     grant read, write on directory data_pump_dir to raguser;
+    ```
+
+    The `latest-lite` image has no `USERS` tablespace (`ORA-00959`). Create it first:
+
+    ```sql
+    create tablespace users datafile '/opt/oracle/oradata/FREE/FREEPDB1/users01.dbf' size 200M autoextend on;
     ```
 
 5. Load the in-database embedding model `ALL_MINILM_L12_V2`:
@@ -212,7 +218,7 @@ Open WebUI will be available at `http://localhost:3000`.
 
 #### Available Reasoning Models
 
-Open WebUI sees 18 reasoning "models" that correspond to different reasoning strategies:
+Open WebUI sees 20 reasoning "models" that correspond to different reasoning strategies:
 
 | Model | Description |
 |-------|-------------|
@@ -234,8 +240,12 @@ Open WebUI sees 18 reasoning "models" that correspond to different reasoning str
 | `least-to-most-rag` | Least-to-Most with RAG context |
 | `recursive` | Recursive - recursive problem decomposition |
 | `recursive-rag` | Recursive with RAG context |
+| `auto` | Auto - answers directly, checks with step-by-step reasoning, votes only if they disagree |
+| `auto-rag` | Auto with RAG context |
 
 **Note:** Models with `-rag` suffix perform unified similarity search across **all collections** (PDF, Web, Repository) before reasoning.
+
+The final answer arrives as the message content and the reasoning trace as `reasoning_content`, which Open WebUI shows as collapsible thinking. Every model runs on the LLM selected in **Settings**.
 
 #### OpenAI-Compatible API
 
@@ -675,7 +685,7 @@ The Web UI is served by the FastAPI backend at `http://localhost:8000`; build `f
 ### Open WebUI Features
 
 Open WebUI provides a modern chat interface with:
-- **18 Reasoning Models**: Each reasoning strategy appears as a selectable "model"
+- **20 Reasoning Models**: Each reasoning strategy appears as a selectable "model"
 - **RAG Integration**: Models ending in `-rag` search all collections automatically
 - **Streaming Responses**: Real-time streaming for better UX
 - **Chat History**: Built-in conversation management
@@ -690,7 +700,7 @@ Open WebUI provides a modern chat interface with:
 - **A2A chain**: runs Planner, Researcher, Reasoner and Synthesizer over A2A using `agent.discover` and `agent.query`, shows each agent ID, and passes the same `task_id`/`user_id` on every call so Oracle AI Agent Memory records one thread per task.
 - **Local CoT**: calls `document.query` with `use_cot: true`; enable **LangGraph checkpoint** to use the `langgraph-oracledb` StateGraph variant.
 - **Standard**: calls `document.query` with `use_cot: false` and returns the answer with retrieved chunks.
-- **Ensemble**: selects one or more reasoning strategies with RAG context; streams execution events and shows the winner, strategy responses and sources.
+- **Ensemble**: selects one or more reasoning strategies with RAG context; shows each strategy as it finishes, then the winner, strategy responses and sources.
 - The **Trace** panel lists each stage with its status, agent ID, outputs, time spent, task and memory thread; **A2A payload** expands the request params and result of every `agent.query` or `document.query` call the stage made.
 - The **Sources** panel lists retrieved chunks in the order they were sent to the Synthesizer, with similarity (`1 / (1 + distance)`) and Oracle vector distance. In A2A chain mode the Synthesizer cites chunks as `[n]`; hovering a citation highlights its chunk, and chunks the answer never cites are marked **Not cited**.
 

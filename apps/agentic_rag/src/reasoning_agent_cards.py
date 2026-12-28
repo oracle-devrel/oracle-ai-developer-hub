@@ -51,7 +51,7 @@ def get_reasoning_ensemble_card(base_url: str = "http://localhost:8000") -> Dict
         },
         "metadata": {
             "type": "orchestrator",
-            "strategies_available": 9
+            "strategies_available": 10
         }
     }
 
@@ -117,6 +117,12 @@ def get_strategy_agent_card(
             "description": "Recursively processes using Python REPL",
             "best_for": ["long_context"],
             "params": {}
+        },
+        "auto": {
+            "name": "Auto",
+            "description": "Answers directly, checks with step-by-step reasoning, and votes only if they disagree",
+            "best_for": ["general_questions", "math"],
+            "params": {}
         }
     }
 
@@ -176,7 +182,7 @@ def get_all_reasoning_agent_cards(base_url: str = "http://localhost:8000") -> Di
 
     # Individual strategies
     strategies = ["standard", "cot", "tot", "react", "self_reflection",
-                  "consistency", "decomposed", "least_to_most", "recursive"]
+                  "consistency", "decomposed", "least_to_most", "recursive", "auto"]
 
     for strategy in strategies:
         card = get_strategy_agent_card(strategy, base_url)

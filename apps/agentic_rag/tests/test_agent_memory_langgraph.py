@@ -24,7 +24,9 @@ if str(_APP_ROOT) not in sys.path:
 import types
 from unittest.mock import MagicMock
 
-if "agent_reasoning" not in sys.modules:
+try:
+    import agent_reasoning  # noqa: F401
+except ImportError:
     _ar = types.ModuleType("agent_reasoning")
     _ar.ReasoningEnsemble = MagicMock()
     _ar_agents = types.ModuleType("agent_reasoning.agents")
@@ -215,7 +217,7 @@ def test_langgraph_cot_runs_all_four_agents():
     assert result["thread_id"] == "task-lg-1"
     assert result["plan"].startswith("1. step one")
     assert len(result["reasoning_steps"]) == 2
-    assert "finding for 1. step one" in result["answer"]
+    assert "finding for step one" in result["answer"]
 
 
 def test_langgraph_checkpoint_can_be_read_by_thread_id():

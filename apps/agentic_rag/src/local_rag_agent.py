@@ -1,6 +1,7 @@
 from typing import List, Dict, Any
 from .store import VectorStore
 from .agents.agent_factory import create_agents, normalize_findings
+from .agents.plan import plan_steps
 import argparse
 import copy
 import logging
@@ -104,6 +105,7 @@ class OllamaModelHandler:
             response = ollama.generate(
                 model=self.model_name,
                 prompt=prompt,
+                think=False,  # the agents do the reasoning; keep the tokens for the answer
                 options={
                     "num_predict": max_new_tokens,
                     "temperature": temperature,
@@ -124,6 +126,9 @@ class OllamaModelHandler:
             raise Exception(f"Failed to generate text with Ollama: {str(e)}")
 
 class LocalRAGAgent:
+    # Chunks retrieved per question; query() overrides it per request
+    max_results = 3
+
     def __init__(self, vector_store: VectorStore = None, model_name: str = None,
                  use_cot: bool = False, collection: str = None, skip_analysis: bool = False,
                  quantization: str = None, use_oracle_db: bool = True, max_response_length: int = 2048,
@@ -344,6 +349,7 @@ class LocalRAGAgent:
         if collection:
             request_agent.collection = collection_map.get(collection, collection)
         request_agent.use_cot = use_cot
+        request_agent.max_results = max_results
         if use_langgraph is not None:
             request_agent.use_langgraph = use_langgraph
 
@@ -434,7 +440,7 @@ class LocalRAGAgent:
         failure falls back to the classic imperative flow below.
         """
         try:
-            context = self._retrieve_context_for_collection(query)
+            context = self._retrieve_context_for_collection(query, self.max_results)
             logger.info(f"Retrieved {len(context)} chunks from {self.collection}")
 
             # Create agents if not already created
@@ -476,6 +482,7 @@ class LocalRAGAgent:
             # Get planning step
             try:
                 planning_result = self.agents["planner"].plan(query, planner_context)
+                steps = plan_steps(planning_result)
                 logger.info("Planning step completed")
             except Exception as e:
                 logger.error(f"Error in planning step: {str(e)}")
@@ -485,9 +492,7 @@ class LocalRAGAgent:
             # Get research step
             research_results = []
             if self.agents.get("researcher") is not None and context:
-                for step in planning_result.split("\n"):
-                    if not step.strip():
-                        continue
+                for step in steps:
                     try:
                         step_research = self.agents["researcher"].research(query, step)
                         findings = normalize_findings(step_research)
@@ -504,7 +509,7 @@ class LocalRAGAgent:
                         research_results.append({"step": step, "findings": []})
             else:
                 # If no researcher or no context, use the steps directly
-                research_results = [{"step": step, "findings": []} for step in planning_result.split("\n") if step.strip()]
+                research_results = [{"step": step, "findings": []} for step in steps]
                 logger.info("No research performed (no researcher agent or no context available)")
             
             # Get reasoning step
@@ -546,6 +551,7 @@ class LocalRAGAgent:
                     "reasoning_steps": reasoning_steps,
                     "context": context,
                     "plan": planning_result,
+                    "steps": steps,
                     "recalled_memories": recalled,
                     "orchestration": "classic",
                 }
@@ -556,6 +562,7 @@ class LocalRAGAgent:
                 "reasoning_steps": reasoning_steps,
                 "context": context,
                 "plan": planning_result,
+                "steps": steps,
                 "recalled_memories": recalled,
                 "orchestration": "classic",
             }
@@ -567,7 +574,7 @@ class LocalRAGAgent:
     def _process_query_standard(self, query: str) -> Dict[str, Any]:
         """Process query using standard RAG approach"""
         try:
-            context = self._retrieve_context_for_collection(query)
+            context = self._retrieve_context_for_collection(query, self.max_results)
             logger.info(f"Retrieved {len(context)} chunks from {self.collection}")
 
             # Generate response using context

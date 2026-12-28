@@ -1,4 +1,5 @@
 import { AlertCircle, Check, Circle, CircleDot } from "lucide-react";
+import { plainText } from "../text";
 import type { RunState, TraceStage } from "../types";
 import { sourceName } from "./SourceStack";
 import { formatDuration } from "./ui";
@@ -55,7 +56,7 @@ function StageOutput({ stage }: { stage: TraceStage }) {
     return (
       <ul className="stage-list">
         {stage.items.map((item, index) => (
-          <li key={`${stage.key}-item-${index}`}>{item}</li>
+          <li key={`${stage.key}-item-${index}`}>{plainText(item)}</li>
         ))}
       </ul>
     );

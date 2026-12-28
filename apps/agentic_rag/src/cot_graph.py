@@ -61,6 +61,7 @@ def build_cot_graph(agents: Dict[str, Any], checkpointer=None, store=None):
     from langgraph.graph import END, START, StateGraph
 
     from .agents.agent_factory import normalize_findings
+    from .agents.plan import plan_steps
 
     def planner(state: CotState) -> CotState:
         context = list(state.get("context") or [])
@@ -72,7 +73,7 @@ def build_cot_graph(agents: Dict[str, Any], checkpointer=None, store=None):
         return {"plan": agents["planner"].plan(state["query"], context)}
 
     def researcher(state: CotState) -> CotState:
-        steps = [s for s in (state.get("plan") or "").split("\n") if s.strip()]
+        steps = plan_steps(state.get("plan") or "")
         results = []
         researcher_agent = agents.get("researcher")
         for step in steps:
@@ -372,6 +373,7 @@ def run_cot_graph(
         "reasoning_steps": final.get("reasoning_steps", []),
         "context": context,
         "plan": final.get("plan", ""),
+        "steps": [result["step"] for result in final.get("research_results") or []],
         "orchestration": "langgraph",
         "checkpoint_backend": checkpoint_backend,
         "thread_id": thread_id,

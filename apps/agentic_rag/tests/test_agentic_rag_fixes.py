@@ -24,7 +24,9 @@ if str(_APP_ROOT) not in sys.path:
     sys.path.insert(0, str(_APP_ROOT))
 
 # Same agent_reasoning stub as test_agent_memory_langgraph / test_smoke_reasoning.
-if "agent_reasoning" not in sys.modules:
+try:
+    import agent_reasoning  # noqa: F401
+except ImportError:
     _ar = types.ModuleType("agent_reasoning")
     _ar.ReasoningEnsemble = MagicMock()
     _ar_agents = types.ModuleType("agent_reasoning.agents")
@@ -357,7 +359,7 @@ def test_langgraph_reports_memory_checkpoint_backend_without_oracle():
     assert result["orchestration"] == "langgraph"
     assert result["checkpoint_backend"] == "memory"
     # Findings reach the reasoner here too (shared normaliser).
-    assert result["reasoning_steps"] == ["c: finding 1. a", "c: finding 2. b"]
+    assert result["reasoning_steps"] == ["c: finding a", "c: finding b"]
 
 
 def test_langgraph_non_oracle_saver_is_reported_as_memory():

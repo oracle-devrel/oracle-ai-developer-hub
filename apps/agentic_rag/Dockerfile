@@ -49,6 +49,9 @@ COPY --from=frontend-builder /frontend/dist ./frontend/dist
 EXPOSE 8000
 EXPOSE 11434
 
+# Model of the web UI and the A2A agents, pulled at startup; override with `docker run -e`
+ENV DEFAULT_MODEL=gemma3:270m
+
 # Create a startup script
 RUN echo '#!/bin/bash\n\
 # Start Ollama in background\n\
@@ -60,8 +63,9 @@ until curl -s http://localhost:11434/api/tags >/dev/null; do\n\
 done\n\
 echo "Ollama is ready."\n\
 \n\
-echo "Pulling model..."\n\
+echo "Pulling models..."\n\
 ollama pull gemma3:270m\n\
+ollama pull "$DEFAULT_MODEL"\n\
 \n\
 echo "Starting Agentic RAG application..."\n\
 python -m src.main\n\

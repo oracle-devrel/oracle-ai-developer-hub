@@ -91,9 +91,13 @@ docker compose down -v
 
 ### GitHub Codespaces
 
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/oracle-devrel/oracle-ai-developer-hub?devcontainer_path=.devcontainer%2Fquickstart%2Fdevcontainer.json)
+Start the codespace from your own fork, so that GitHub counts it against your personal allowance:
 
-The button opens a codespace with Python and the database as a second container, with the
+1. [Fork this repository](https://github.com/oracle-devrel/oracle-ai-developer-hub/fork) to your personal account.
+2. In the fork, select **Code** > **Codespaces** > **...** > **New with options**.
+3. Under **Dev container configuration**, choose **Oracle AI Database quick start**, then create the codespace.
+
+This opens a codespace with Python and the database as a second container, with the
 environment variables set. When it is ready, open the terminal and run:
 
 ```bash

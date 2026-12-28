@@ -181,7 +181,7 @@ client = ReasoningInterceptor(host="http://192.168.1.100:11434")
 
 ## 📓 Notebooks
 
-[Compare strategy choices with Oracle AI Agent Memory](../../notebooks/agent_reasoning_oracle_memory.ipynb). Inspect a past outcome, the reasoning trace and the next decision.
+[When is it worth thinking harder?](../../notebooks/agent_reasoning_oracle_memory.ipynb) An agent stores which strategy worked on practice questions, then uses that to choose on new ones.
 
 | Name | Description | Stack | Link |
 | ---- | ----------- | ----- | ---- |

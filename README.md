@@ -201,9 +201,9 @@ Complete, working reference applications with source code, deployment configurat
 
 Jupyter notebooks and interactive tutorials on RAG, agents, agent memory, vector search, and Oracle AI Database features (`/notebooks`).
 
-**Try agent memory in an application:** [trace a RAG answer across tasks](./notebooks/agentic_rag_walkthrough.ipynb)
-or [keep two users' preferences separate with read-only MCP](./notebooks/your_ai_agent_wants_your_data_part3.ipynb).
-[Compare reasoning strategies and connect a Go assistant](./notebooks/README.md#agent-memory-in-applications) in the full notebook index.
+**Try agent memory in an application:** [check whether a RAG agent really remembers you](./notebooks/agentic_rag_walkthrough.ipynb)
+or [give an agent memory without giving it write access to your data](./notebooks/your_ai_agent_wants_your_data_part3.ipynb).
+[Learn when reasoning is worth its cost, or share one memory between Go and Python](./notebooks/README.md#agent-memory-in-applications) in the full notebook index.
 
 | Name                                                                                                               | Description                                                                                                                                                                                                                           | Stack                                                                   | Colab                                                                                                                                                       |
 | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -1,0 +1,62 @@
+{
+  "practice": {
+    "facts": [
+      ["What is the capital of Australia?", "Canberra"],
+      ["Which planet is known as the Red Planet?", "Mars"],
+      ["What is the chemical symbol for gold?", "Au"],
+      ["Which ocean is the largest?", "Pacific"],
+      ["What language is spoken in Brazil?", "Portuguese"],
+      ["Who wrote Romeo and Juliet?", "Shakespeare"]
+    ],
+    "arithmetic": [
+      ["Maya buys 4 packs of 6 pens and gives away 5 pens. How many pens are left?", "19"],
+      ["A tray holds 12 eggs. Sam fills 3 trays and breaks 7 eggs. How many eggs are left?", "29"],
+      ["Five friends each buy a 15 dollar ticket and share one 20 dollar discount. What is the total in dollars?", "55"],
+      ["A train has 8 cars with 40 seats each. 45 seats are empty. How many seats are taken?", "275"],
+      ["Leo has 3 boxes with 18 marbles each and buys 7 more. How many marbles does he have?", "61"],
+      ["A baker makes 9 trays of 14 rolls and sells 58 rolls. How many rolls remain?", "68"]
+    ],
+    "ordering": [
+      ["Ana is taller than Ben. Ben is taller than Cy. Who is the shortest?", "Cy"],
+      ["The red box is heavier than the blue box. The green box is heavier than the red box. Which box is the heaviest?", "green"],
+      ["Kim finished before Lee. Max finished after Lee. Who finished last?", "Max"],
+      ["The cafe is north of the bank. The park is north of the cafe. Which place is furthest south?", "bank"],
+      ["Tom is older than Uma. Vic is younger than Uma. Who is the oldest?", "Tom"],
+      ["Jar A holds more than jar B. Jar C holds less than jar B. Which jar holds the least?", "C"]
+    ]
+  },
+  "exam": {
+    "facts": [
+      ["What is the capital of Canada?", "Ottawa"],
+      ["Which planet has the most famous rings?", "Saturn"],
+      ["What is the chemical symbol for iron?", "Fe"],
+      ["Which mountain is the highest in the world?", "Everest"],
+      ["What language is spoken in Austria?", "German"],
+      ["Who painted the Mona Lisa?", "Leonardo"]
+    ],
+    "arithmetic": [
+      ["Ava buys 7 packs of 8 stickers and gives away 9 stickers. How many stickers are left?", "47"],
+      ["A shelf holds 15 books. Omar fills 4 shelves and lends out 11 books. How many books are left?", "49"],
+      ["Six friends each buy a 12 dollar lunch and share one 10 dollar voucher. What is the total in dollars?", "62"],
+      ["A theatre has 9 rows with 30 seats each. 35 seats are empty. How many seats are taken?", "235"],
+      ["Nina has 6 jars with 14 coins each and finds 9 more. How many coins does she have?", "93"],
+      ["A farmer packs 8 crates of 16 apples and sells 49 apples. How many apples remain?", "79"]
+    ],
+    "ordering": [
+      ["Eva is faster than Finn. Finn is faster than Gus. Who is the slowest?", "Gus"],
+      ["The oak is taller than the pine. The elm is taller than the oak. Which tree is the tallest?", "elm"],
+      ["Rosa arrived before Sam. Tina arrived after Sam. Who arrived last?", "Tina"],
+      ["The school is east of the river. The market is east of the school. Which place is furthest west?", "river"],
+      ["Paul is richer than Quinn. Rita is poorer than Quinn. Who is the richest?", "Paul"],
+      ["Tank A holds more than tank B. Tank C holds less than tank B. Which tank holds the least?", "C"]
+    ],
+    "unfamiliar": [
+      ["Is 51 a prime number? Answer yes or no.", "no"],
+      ["How many letters are in the word strawberry?", "10"],
+      ["What day comes ten days after a Monday?", "Thursday"],
+      ["Which is larger, 3/4 or 2/3?", "3/4"],
+      ["What is the plural of the word mouse?", "mice"],
+      ["What is the opposite of ancient?", "modern"]
+    ]
+  }
+}

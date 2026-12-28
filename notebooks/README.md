@@ -15,15 +15,15 @@ The notebooks cover various aspects of AI development including:
 
 ## Agent memory in applications
 
-Use a local checkout, a dedicated Oracle AI Database 26ai schema and the setup in each notebook.
-These examples use app source files from the repository. Start with the question you want to test.
+These notebooks run the apps in this repository, so clone it first. If you have no database, the
+[quickstart](../quickstart/README.md) starts one. Everything runs locally: embeddings in the database, chat models in Ollama.
 
 | Question | Walkthrough | What to check |
 | --- | --- | --- |
-| What did the planner remember? | [Agentic RAG](./agentic_rag_walkthrough.ipynb) | Compare a recalled fact with the graph state saved for one task. |
-| Can an MCP client remember users without write access to the source? | [Your AI Agent Wants Your Data, Part 3](./your_ai_agent_wants_your_data_part3.ipynb) | Try a denied write and compare two users' recall. |
-| Can a previous outcome change the next strategy? | [Agent Reasoning](./agent_reasoning_oracle_memory.ipynb) | Inspect the stored trace and compare strategy choices. |
-| Can a Python agent use a Go assistant's memories? | [PicoOraClaw](./picooraclaw_walkthrough.ipynb) | Follow a memory from Go through vector and text retrieval to a checkpoint. |
+| Does an agent really remember, or does it only sound like it? | [Agentic RAG](./agentic_rag_walkthrough.ipynb) | Two users ask what was changed last week. Only one of them has told the agent. |
+| Can an MCP client remember users without write access to the source? | [Your AI Agent Wants Your Data, Part 3](./your_ai_agent_wants_your_data_part3.ipynb) | Try a `DELETE` with every login the agent has, then ask one question as three people. |
+| When is step-by-step reasoning worth its cost? | [Agent Reasoning](./agent_reasoning_oracle_memory.ipynb) | An agent learns it from practice and sits an exam against two fixed strategies. |
+| Can a Python agent and a Go assistant share one memory? | [PicoOraClaw](./picooraclaw_walkthrough.ipynb) | Each finds what the other stored, searching with different words. |
 
 ## Notebooks
 

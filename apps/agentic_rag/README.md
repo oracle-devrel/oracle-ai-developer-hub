@@ -2,7 +2,7 @@
 
 > Background article: [Build a Scalable Multi Agent RAG system with A2A Protocol and LangChain](https://blogs.oracle.com/developers/build-a-scalable-multi-agent-rag-system-with-a2a-protocol-and-langchain) — this app (`apps/agentic_rag`) is the code behind it.
 
-[Run the Agentic RAG walkthrough](../../notebooks/agentic_rag_walkthrough.ipynb) to inspect retrieval, recall a prior task and read the planner's saved graph state in Oracle AI Database.
+[Run the Agentic RAG walkthrough](../../notebooks/agentic_rag_walkthrough.ipynb) to see what the agent recalls from an earlier task, what it invents when it recalls nothing, and what the checkpoint keeps.
 
 ## Introduction
 
@@ -1226,12 +1226,19 @@ local. Before sharing it, enforce authentication and bind user and task IDs
 to the authenticated principal on the server, or disable Agent Memory with
 `AGENTIC_RAG_AGENT_MEMORY=0`.
 
-Before planning, the planner recalls prior tasks for the same `user_id`:
+Before planning, the app recalls finished tasks for the same `user_id`:
 
 ```python
 from oracleagentmemory.apis.searchscope import SearchScope
-results = memory.search(query, scope=SearchScope(user_id=user_id))
+results = memory.search(
+    query, scope=SearchScope(user_id=user_id), record_types=["fact"]
+)
 ```
+
+Only a question and its final answer are recalled. Plans and reasoning stay in
+the thread, because they are guesses. The Planner, Reasoner and Synthesizer all
+receive the recalled tasks, with what the user said kept apart from what was
+suggested to them.
 
 This augments the raw-SQL `OraDBEventLogger` (which stays as the audit
 trail) with semantic recall. Enabled by default when `oracleagentmemory`

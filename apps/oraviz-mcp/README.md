@@ -49,7 +49,7 @@ stdio uses local OS trust. See [SECURITY.md](SECURITY.md) for the security bound
 </tr>
 </table>
 
-[Your AI Agent Wants Your Data, Part 3](../../notebooks/your_ai_agent_wants_your_data_part3.ipynb): run a read-only MCP query, verify a rejected write and keep two users' preferences separate in the client.
+[Your AI Agent Wants Your Data, Part 3](../../notebooks/your_ai_agent_wants_your_data_part3.ipynb): give the agent a memory of each user while every login it holds stays unable to change the sales data.
 
 ## Why OraViz?
 

@@ -1,6 +1,6 @@
 from typing import List, Dict, Any
 from .store import VectorStore
-from .agents.agent_factory import create_agents, normalize_findings
+from .agents.agent_factory import create_agents, memory_context, normalize_findings
 from .agents.plan import plan_steps
 import argparse
 import copy
@@ -473,11 +473,8 @@ class LocalRAGAgent:
                 except Exception as e:
                     logger.warning(f"LangGraph CoT failed ({e}); falling back to classic CoT")
 
-            planner_context = list(context) + [
-                {"content": f"Recalled from a prior task: {m}",
-                 "metadata": {"source": "oracle-agent-memory"}}
-                for m in recalled
-            ]
+            memories = memory_context(recalled)
+            planner_context = list(context) + memories
 
             # Get planning step
             try:
@@ -523,7 +520,8 @@ class LocalRAGAgent:
                     step_reasoning = self.agents["reasoner"].reason(
                         query,
                         result["step"],
-                        result["findings"] if result["findings"] else [{"content": "Using general knowledge", "metadata": {"source": "General Knowledge"}}]
+                        result["findings"] + memories
+                        or [{"content": "Using general knowledge", "metadata": {"source": "General Knowledge"}}]
                     )
                     reasoning_steps.append(step_reasoning)
                     logger.info(f"Reasoning for step: {result['step']}\n{step_reasoning}")
@@ -537,7 +535,9 @@ class LocalRAGAgent:
                 return self._generate_general_response(query)
             
             try:
-                synthesis_result = self.agents["synthesizer"].synthesize(query, reasoning_steps)
+                synthesis_result = self.agents["synthesizer"].synthesize(
+                    query, [item["content"] for item in memories] + reasoning_steps
+                )
                 logger.info("Synthesis step completed")
             except Exception as e:
                 logger.error(f"Error in synthesis step: {str(e)}")

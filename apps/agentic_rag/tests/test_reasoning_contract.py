@@ -249,6 +249,8 @@ This method needs no training."""
     ("Find it\n\nRead it", ["Find it", "Read it"]),
     ("  1. Find it\n  2. Read it", ["Find it", "Read it"]),
     ("", []),
+    ("1. Check the log\n09:00 hand over\n1.5 hours later\n2. Restart",
+     ["Check the log 09:00 hand over 1.5 hours later", "Restart"]),
 ])
 def test_plan_steps_formats(plan, steps):
     assert plan_steps(plan) == steps

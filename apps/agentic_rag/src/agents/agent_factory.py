@@ -35,6 +35,22 @@ def normalize_findings(step_research: Any) -> List[Dict[str, Any]]:
     return []
 
 
+def memory_context(memories: List[str]) -> List[Dict[str, Any]]:
+    """Turn recalled tasks into context items that every agent can use as evidence.
+
+    A stored task reads "Q: ...\nA: ...". The question is what the user told us. The
+    answer is only what was suggested, and must not come back as something they did.
+    """
+    items = []
+    for memory in memories:
+        said, _, suggested = memory.removeprefix("Q: ").partition("\nA: ")
+        content = f"In an earlier task this user said: {said}"
+        if suggested:
+            content += f"\nWe then suggested, but it may not have been done: {suggested}"
+        items.append({"content": content, "metadata": {"source": "oracle-agent-memory"}})
+    return items
+
+
 class Agent(BaseModel):
     """Base agent class with common properties"""
     name: str
@@ -202,7 +218,8 @@ class SynthesisAgent(Agent):
     def synthesize(self, query: str, reasoning_steps: List[str]) -> str:
         logger.info(f"\n📝 Synthesizing final answer from {len(reasoning_steps)} reasoning steps")
         
-        template = """Combine the reasoning steps into a clear, comprehensive answer.
+        template = """Answer the query from the steps below. Give the direct answer in the first
+        sentence, then the detail that supports it.
         
         Query: {query}
         Steps: {steps}

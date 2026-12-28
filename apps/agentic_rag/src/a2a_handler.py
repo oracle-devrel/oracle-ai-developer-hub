@@ -13,6 +13,7 @@ from .a2a_models import A2AResponse, A2AError, DocumentUploadParams, AgentCard
 from .task_manager import TaskManager
 from .agent_registry import AgentRegistry
 from .specialized_agent_cards import get_all_specialized_agent_cards, get_agent_card_by_id
+from .agents.agent_factory import memory_context
 from .agents.plan import plan_steps
 from .reasoning.ollama_host import ollama_host
 from .reasoning.rag_ensemble import RAGReasoningEnsemble
@@ -350,11 +351,11 @@ class A2AHandler:
             # An anonymous request must never recall another caller's tasks.
             user_id = params.get('user_id') or f"anonymous-{uuid.uuid4().hex}"
             memory = self.agent_memory or getattr(self.rag_agent, 'agent_memory', None)
-            if memory is not None and 'planner' in agent_id:
+            if memory is not None and 'researcher' not in agent_id:
                 recalled = memory.recall(query, user_id=user_id)
                 if recalled:
-                    user_prompt += '\n\nRecalled from prior tasks:\n' + '\n'.join(
-                        f'- {m}' for m in recalled
+                    user_prompt += '\n\nEarlier tasks:\n' + '\n'.join(
+                        item['content'] for item in memory_context(recalled)
                     )
 
             # Call Ollama API
@@ -379,14 +380,17 @@ class A2AHandler:
                     status='success',
                 )
 
-            # The agent response is the answer, not an additional intermediate turn.
+            # Only the Synthesizer's response is the task's answer. The others are working
+            # notes: kept in the thread, but not recalled later as facts.
             memory_thread_id = None
             if memory is not None:
+                is_answer = 'synthesizer' in agent_id
                 memory_thread_id = memory.record_task(
                     params.get('task_id'),
                     query,
-                    response_text,
+                    response_text if is_answer else '',
                     user_id=user_id,
+                    turns=None if is_answer else [{'content': response_text}],
                 )
 
             # Build response with agent-type-specific keys for frontend compatibility

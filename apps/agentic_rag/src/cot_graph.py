@@ -60,16 +60,12 @@ def build_cot_graph(agents: Dict[str, Any], checkpointer=None, store=None):
     """
     from langgraph.graph import END, START, StateGraph
 
-    from .agents.agent_factory import normalize_findings
+    from .agents.agent_factory import memory_context, normalize_findings
     from .agents.plan import plan_steps
 
     def planner(state: CotState) -> CotState:
         context = list(state.get("context") or [])
-        for memory in state.get("recalled_memories") or []:
-            context.append(
-                {"content": f"Recalled from a prior task: {memory}",
-                 "metadata": {"source": "oracle-agent-memory"}}
-            )
+        context += memory_context(state.get("recalled_memories") or [])
         return {"plan": agents["planner"].plan(state["query"], context)}
 
     def researcher(state: CotState) -> CotState:
@@ -88,8 +84,9 @@ def build_cot_graph(agents: Dict[str, Any], checkpointer=None, store=None):
 
     def reasoner(state: CotState) -> CotState:
         reasoning = []
+        memories = memory_context(state.get("recalled_memories") or [])
         for result in state.get("research_results") or []:
-            findings = result.get("findings") or [
+            findings = (result.get("findings") or []) + memories or [
                 {"content": "Using general knowledge",
                  "metadata": {"source": "General Knowledge"}}
             ]
@@ -102,8 +99,10 @@ def build_cot_graph(agents: Dict[str, Any], checkpointer=None, store=None):
         return {"reasoning_steps": reasoning}
 
     def synthesizer(state: CotState) -> CotState:
+        memories = memory_context(state.get("recalled_memories") or [])
         result = agents["synthesizer"].synthesize(
-            state["query"], state.get("reasoning_steps") or []
+            state["query"],
+            [item["content"] for item in memories] + (state.get("reasoning_steps") or []),
         )
         answer = result.get("answer", result) if isinstance(result, dict) else result
         return {"answer": str(answer)}

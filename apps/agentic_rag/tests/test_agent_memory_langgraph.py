@@ -75,8 +75,8 @@ class FakeMemoryClient:
     def get_thread(self, thread_id):
         return self.threads[thread_id]
 
-    def search(self, query, scope=None, max_results=None):
-        self.search_calls.append((query, scope, max_results))
+    def search(self, query, scope=None, max_results=None, record_types=None):
+        self.search_calls.append((query, scope, max_results, record_types))
         return self._search_results
 
 
@@ -152,8 +152,23 @@ def test_a2a_agent_records_one_response_and_isolates_anonymous_calls():
         thread = client.threads[result["memory_thread_id"]]
         owners.add(thread.user_id)
         assert [m["content"] for m in thread.messages] == ["q", "result"]
-        assert len(thread.memories) == 1
+        assert thread.memories == []  # working notes must not be recalled as facts
     assert len(owners) == 2
+
+
+def test_a2a_synthesizer_recalls_earlier_tasks_and_records_the_answer():
+    from src.a2a_handler import A2AHandler
+
+    client = FakeMemoryClient([{"content": "Q: We raised the limit to 900.\nA: Turn on pooling."}])
+    handler = A2AHandler(SimpleNamespace(agent_memory=AgentMemory(client)), vector_store=None)
+    prompts = []
+    handler._call_ollama_api = lambda model, prompt, system=None: prompts.append(prompt) or "done"
+    result = asyncio.run(handler.handle_agent_query(
+        {"agent_id": "synthesizer_agent_v1", "query": "q", "task_id": "t", "user_id": "dana"}
+    ))
+    assert "this user said: We raised the limit to 900." in prompts[0]
+    assert "may not have been done: Turn on pooling." in prompts[0]
+    assert len(client.threads[result["memory_thread_id"]].memories) == 1
 
 
 def test_recall_scopes_search_to_user():
@@ -163,7 +178,8 @@ def test_recall_scopes_search_to_user():
     )
     memory = AgentMemory(client)
     assert memory.recall("chunks?", user_id="nacho") == ["prior fact", "older"]
-    query, scope, _ = client.search_calls[0]
+    query, scope, _, record_types = client.search_calls[0]
+    assert record_types == ["fact"]  # not the plan or reasoning messages
     assert query == "chunks?"
     assert scope.user_id == "nacho"
 
@@ -218,6 +234,26 @@ def test_langgraph_cot_runs_all_four_agents():
     assert result["plan"].startswith("1. step one")
     assert len(result["reasoning_steps"]) == 2
     assert "finding for step one" in result["answer"]
+    # The plan ignores the memory, but the Synthesizer still receives it.
+    assert "prior task used OracleVS" in result["answer"]
+
+
+def test_recalled_task_reaches_every_step_and_is_not_presented_as_done():
+    pytest.importorskip("langgraph")
+    seen = []
+    agents = fake_agents()
+    agents["reasoner"].reason = lambda q, step, ctx: seen.append(ctx) or "conclusion"
+    run_cot_graph(
+        agents, "What did we change?", context=[{"content": "chunk", "metadata": {}}],
+        thread_id="task-lg-2",
+        recalled_memories=["Q: We raised the limit to 900.\nA: Turn on pooling."],
+    )
+    assert len(seen) == 2
+    for context in seen:
+        assert context[-1]["content"] == (
+            "In an earlier task this user said: We raised the limit to 900.\n"
+            "We then suggested, but it may not have been done: Turn on pooling."
+        )
 
 
 def test_langgraph_checkpoint_can_be_read_by_thread_id():

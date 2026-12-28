@@ -144,7 +144,12 @@ class AgentMemory:
 
     def recall(self, query: str, user_id: Optional[str] = None,
                max_results: int = 3) -> List[str]:
-        """Recall prior-task context for this user. Returns [] on any failure."""
+        """Recall finished tasks for this user. Returns [] on any failure.
+
+        Only facts (a question with its final answer) are searched. The plan and
+        reasoning messages stay in the thread, but they are model guesses and must
+        not come back later as things the user did.
+        """
         try:
             from oracleagentmemory.apis.searchscope import SearchScope
 
@@ -152,6 +157,7 @@ class AgentMemory:
                 query,
                 scope=SearchScope(user_id=user_id or self.default_user_id),
                 max_results=max_results,
+                record_types=["fact"],
             )
             texts = []
             for result in results or []:

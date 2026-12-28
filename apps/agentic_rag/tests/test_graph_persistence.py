@@ -238,6 +238,7 @@ def _isolated_local_rag():
             "src.agents.agent_factory",
             create_agents=lambda *a, **k: {},
             normalize_findings=lambda findings: findings,
+            memory_context=lambda memories: [],
         ),
         "src.OraDBVectorStore": None,
     }

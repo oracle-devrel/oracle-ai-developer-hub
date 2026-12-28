@@ -3,7 +3,7 @@ import re
 import textwrap
 from typing import List
 
-_NUMBERED = re.compile(r'[#*\s]*(?:step\s+)?\d+\s*[.):]\s*', re.IGNORECASE)
+_NUMBERED = re.compile(r'[#*\s]*(?:step\s+)?\d+\s*[.):](?!\d)\s*', re.IGNORECASE)
 _BULLET = re.compile(r'[-*•]\s+')
 
 

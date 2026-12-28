@@ -8,7 +8,7 @@ spec:
   type: LoadBalancer  # Use NodePort if LoadBalancer is not available
   ports:
   - port: 80
-    targetPort: 7860
+    targetPort: 8000
     protocol: TCP
     name: http
   selector:

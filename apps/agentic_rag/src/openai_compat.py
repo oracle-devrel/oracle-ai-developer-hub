@@ -91,7 +91,7 @@ def strip_ansi_codes(text):
 def log_a2a_event(method, status, details, **kwargs):
     """
     Log A2A-style events to stdout (visible in server logs).
-    Mimics the logging format used in gradio_app.py.
+    Mimics the backend A2A event logging format.
     Forces flush to ensure logs appear immediately in buffered server contexts.
     """
     timestamp = datetime.now().strftime('%H:%M:%S')

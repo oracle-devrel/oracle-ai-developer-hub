@@ -24,8 +24,6 @@ pytest-asyncio
 requests
 rich
 questionary
-# 1.1.2, not on PyPI yet: final answers separate from traces, ReasoningEnsemble(host=...)
-agent-reasoning @ git+https://github.com/jasperan/agent-reasoning@1e752bf26baa67dc4a56fe16194ed9b3d3910bcc
 oracleagentmemory>=26.11  # Oracle AI Agent Memory: one thread per A2A task (src/agent_memory.py)
 langgraph>=1.0  # LangGraph CoT variant (src/cot_graph.py); A2A stays the external protocol
 langgraph-oracledb>=1.0  # OracleSaver checkpointer + OracleStore for the LangGraph variant

@@ -31,8 +31,9 @@ INPUT_PRICE_PER_MILLION = 0.042  # Estimate using the published rate; not an inv
 # Oracle's augmented all-MiniLM-L12-v2: tokenization is inside the ONNX graph, so
 # VECTOR_EMBEDDING(model USING 'text' AS DATA) takes plain text and returns 384 dimensions.
 EMBEDDING_MODEL = 'ALL_MINILM_L12_V2'
-EMBEDDING_MODEL_URL = ('https://objectstorage.us-ashburn-1.oraclecloud.com'
-                       '/n/adwc4pm/b/OML-Resources/o/all_MiniLM_L12_v2.onnx')
+EMBEDDING_MODEL_URL = ('https://adwc4pm.objectstorage.us-ashburn-1.oci.customer-oci.com'
+                       '/p/iPX9W0MZeRkwJKWdFmdJCemmN-iKAl_bFvNGYLW7YqIrw4kKsukL24J2q93Beb9S'
+                       '/n/adwc4pm/b/OML-ai-models/o/all_MiniLM_L12_v2.onnx')
 EMBEDDING_METADATA = {'function': 'embedding', 'embeddingOutput': 'embedding',
                       'input': {'input': ['DATA']}}
 TABLES = ('JEV_GUIDELINE_MEMORY', 'JEV_PERSONA_MEMORY', 'JEV_ENTITY_MEMORY',

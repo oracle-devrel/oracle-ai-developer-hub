@@ -14,7 +14,7 @@ def ensure_models():
             cur.execute('SELECT COUNT(*) FROM user_mining_models WHERE model_name=:n',n=name)
             if not cur.fetchone()[0]:
                 if name=='ALL_MINILM_L12_V2':
-                    url='https://objectstorage.us-ashburn-1.oraclecloud.com/n/adwc4pm/b/OML-Resources/o/all_MiniLM_L12_v2.onnx'
+                    url='https://adwc4pm.objectstorage.us-ashburn-1.oci.customer-oci.com/p/iPX9W0MZeRkwJKWdFmdJCemmN-iKAl_bFvNGYLW7YqIrw4kKsukL24J2q93Beb9S/n/adwc4pm/b/OML-ai-models/o/all_MiniLM_L12_v2.onnx'
                     with urllib.request.urlopen(url,timeout=600) as response:data=response.read()
                 else:
                     path=os.getenv('RERANKER_ONNX_FILE')

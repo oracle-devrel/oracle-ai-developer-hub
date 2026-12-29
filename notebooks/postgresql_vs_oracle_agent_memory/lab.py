@@ -26,8 +26,9 @@ from corpus import DOCS, QUERIES, CORPUS_VERSION, QRELS, validate_fixture
 ROOT = Path(__file__).resolve().parent
 EMBED_MODEL = 'ALL_MINILM_L12_V2'
 RERANK_MODEL = 'BGE_RERANKER'
-EMBED_MODEL_URL = ('https://objectstorage.us-ashburn-1.oraclecloud.com'
-                   '/n/adwc4pm/b/OML-Resources/o/all_MiniLM_L12_v2.onnx')
+EMBED_MODEL_URL = ('https://adwc4pm.objectstorage.us-ashburn-1.oci.customer-oci.com'
+                   '/p/iPX9W0MZeRkwJKWdFmdJCemmN-iKAl_bFvNGYLW7YqIrw4kKsukL24J2q93Beb9S'
+                   '/n/adwc4pm/b/OML-ai-models/o/all_MiniLM_L12_v2.onnx')
 
 
 def load_environment():

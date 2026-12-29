@@ -28,7 +28,9 @@ def parse_args():
     )
     parser.add_argument(
         "--embed-model",
-        default=os.getenv("VECDB_EMBED_MODEL", "all_MiniLM_L12_v2"),
+        default=os.getenv("VECDB_EMBED_MODEL", "ALL_MINILM_L6_V2"),
+        help="Loaded VecDB model that embeds text queries. The bundled CSV "
+        "vectors were produced by all-MiniLM-L6-v2, so the default must match.",
     )
     parser.add_argument("--csv-url", default=os.getenv("PARKS_CSV_URL"))
     parser.add_argument(
@@ -160,15 +162,32 @@ def batches(items, batch_size):
         yield batch
 
 
+def loaded_model_name(client, model_name):
+    """Return the loaded model's name, failing before any table change."""
+    loaded = [model.model_name for model in client.list_models().items or []]
+    wanted = model_name.upper().replace("-", "_")
+    for name in loaded:
+        if name.upper() == wanted:
+            return name
+    raise SystemExit(
+        f"Embedding model {model_name!r} is not loaded in this database. "
+        f"Loaded models: {', '.join(loaded) or 'none'}. Load "
+        "all-MiniLM-L6-v2 (ALL_MINILM_L6_V2) in the Vector Database "
+        "Console, or pass --embed-model with a loaded model that matches "
+        "the CSV vectors."
+    )
+
+
 def create_table(client, args):
+    model_name = loaded_model_name(client, args.embed_model)
     if args.recreate:
         print(f"Dropping {args.table} because --recreate was supplied.")
         client.drop_vector_table(name=args.table)
-    print(f"Creating {args.table} with {args.embed_model} for text queries.")
+    print(f"Creating {args.table} with {model_name} for text queries.")
     client.create_vector_table(
         name=args.table,
         embed_params={
-            "model": args.embed_model,
+            "model": model_name,
             "embed_metadata_jsonpath": "DESCRIPTION",
         },
     )

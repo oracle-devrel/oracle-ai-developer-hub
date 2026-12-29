@@ -63,7 +63,7 @@ endpoint with a self-signed certificate; this disables certificate verification.
 
 Before loading data, inspect `VECDB_EMBED_MODEL` in `.env` and confirm that it
 matches the model used to generate the bundled vectors. The README's example
-uses `all_MiniLM_L12_v2`; do not silently accept a conflicting template value
+uses `ALL_MINILM_L6_V2`; do not silently accept a conflicting template value
 or change the model without confirming that matching vectors are available.
 
 After the user confirms the configuration, ask for explicit confirmation before

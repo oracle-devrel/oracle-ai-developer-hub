@@ -22,9 +22,7 @@ cd oracle-ai-developer-hub/quickstart
 docker compose up --attach quickstart
 ```
 
-Or open the quick start in GitHub Codespaces, where the database runs next to the editor:
-
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/oracle-devrel/oracle-ai-developer-hub?devcontainer_path=.devcontainer%2Fquickstart%2Fdevcontainer.json)
+To work in the browser instead, run it in [GitHub Codespaces from your own fork](./quickstart/README.md#github-codespaces). The codespace uses your personal allowance.
 
 To run the same steps in your own Python environment, you need Docker and Python 3.11 or newer:
 

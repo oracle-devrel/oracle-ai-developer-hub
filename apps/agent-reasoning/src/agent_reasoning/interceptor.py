@@ -88,7 +88,7 @@ class ReasoningInterceptor:
 
         # 2. Instantiate Agent
         agent_class = AGENT_MAP[strategy]
-        agent = agent_class(model=base_model)
+        agent = agent_class(model=base_model, base_url=self.host)
 
         # 3. Execution
         # If stream=True, return a generator

@@ -6,7 +6,9 @@
       ["What is the chemical symbol for gold?", "Au"],
       ["Which ocean is the largest?", "Pacific"],
       ["What language is spoken in Brazil?", "Portuguese"],
-      ["Who wrote Romeo and Juliet?", "Shakespeare"]
+      ["Who wrote Romeo and Juliet?", "Shakespeare"],
+      ["What is the currency of Japan?", "Yen"],
+      ["Which animal is the largest in the world?", "whale"]
     ],
     "arithmetic": [
       ["Maya buys 4 packs of 6 pens and gives away 5 pens. How many pens are left?", "19"],
@@ -14,7 +16,9 @@
       ["Five friends each buy a 15 dollar ticket and share one 20 dollar discount. What is the total in dollars?", "55"],
       ["A train has 8 cars with 40 seats each. 45 seats are empty. How many seats are taken?", "275"],
       ["Leo has 3 boxes with 18 marbles each and buys 7 more. How many marbles does he have?", "61"],
-      ["A baker makes 9 trays of 14 rolls and sells 58 rolls. How many rolls remain?", "68"]
+      ["A baker makes 9 trays of 14 rolls and sells 58 rolls. How many rolls remain?", "68"],
+      ["A pool is filled with 25 liters per minute for 12 minutes and then loses 40 liters. How many liters are in it?", "260"],
+      ["Iris reads 16 pages a day for 7 days of a 150 page book. How many pages are left to read?", "38"]
     ],
     "ordering": [
       ["Ana is taller than Ben. Ben is taller than Cy. Who is the shortest?", "Cy"],
@@ -22,7 +26,9 @@
       ["Kim finished before Lee. Max finished after Lee. Who finished last?", "Max"],
       ["The cafe is north of the bank. The park is north of the cafe. Which place is furthest south?", "bank"],
       ["Tom is older than Uma. Vic is younger than Uma. Who is the oldest?", "Tom"],
-      ["Jar A holds more than jar B. Jar C holds less than jar B. Which jar holds the least?", "C"]
+      ["Jar A holds more than jar B. Jar C holds less than jar B. Which jar holds the least?", "C"],
+      ["The blue car is cheaper than the black car. The white car is cheaper than the blue car. Which car is the most expensive?", "black"],
+      ["Monday was colder than Tuesday. Wednesday was warmer than Tuesday. Which day was the coldest?", "Monday"]
     ]
   },
   "exam": {
@@ -32,7 +38,13 @@
       ["What is the chemical symbol for iron?", "Fe"],
       ["Which mountain is the highest in the world?", "Everest"],
       ["What language is spoken in Austria?", "German"],
-      ["Who painted the Mona Lisa?", "Leonardo"]
+      ["Who painted the Mona Lisa?", "Leonardo"],
+      ["What is the currency of India?", "Rupee"],
+      ["What is the capital of Turkey?", "Ankara"],
+      ["Which animal is the fastest on land?", "cheetah"],
+      ["What is the chemical symbol for sodium?", "Na"],
+      ["Who wrote Don Quixote?", "Cervantes"],
+      ["Which continent is the coldest?", "Antarctica"]
     ],
     "arithmetic": [
       ["Ava buys 7 packs of 8 stickers and gives away 9 stickers. How many stickers are left?", "47"],
@@ -40,7 +52,13 @@
       ["Six friends each buy a 12 dollar lunch and share one 10 dollar voucher. What is the total in dollars?", "62"],
       ["A theatre has 9 rows with 30 seats each. 35 seats are empty. How many seats are taken?", "235"],
       ["Nina has 6 jars with 14 coins each and finds 9 more. How many coins does she have?", "93"],
-      ["A farmer packs 8 crates of 16 apples and sells 49 apples. How many apples remain?", "79"]
+      ["A farmer packs 8 crates of 16 apples and sells 49 apples. How many apples remain?", "79"],
+      ["A tank is filled with 30 liters per minute for 8 minutes and then loses 25 liters. How many liters are in it?", "215"],
+      ["Hugo walks 12 kilometers a day for 6 days of a 100 kilometer trail. How many kilometers are left?", "28"],
+      ["A hotel has 7 floors with 22 rooms each. 31 rooms are free. How many rooms are occupied?", "123"],
+      ["Zoe has 5 albums with 24 photos each and adds 13 more. How many photos does she have?", "133"],
+      ["A florist ties 9 bouquets of 11 roses and throws away 6 roses. How many roses are left?", "93"],
+      ["Four neighbours each pay 35 dollars for a fence and share one 50 dollar refund. What is the total in dollars?", "90"]
     ],
     "ordering": [
       ["Eva is faster than Finn. Finn is faster than Gus. Who is the slowest?", "Gus"],
@@ -48,7 +66,13 @@
       ["Rosa arrived before Sam. Tina arrived after Sam. Who arrived last?", "Tina"],
       ["The school is east of the river. The market is east of the school. Which place is furthest west?", "river"],
       ["Paul is richer than Quinn. Rita is poorer than Quinn. Who is the richest?", "Paul"],
-      ["Tank A holds more than tank B. Tank C holds less than tank B. Which tank holds the least?", "C"]
+      ["Tank A holds more than tank B. Tank C holds less than tank B. Which tank holds the least?", "C"],
+      ["The silver ring is cheaper than the gold ring. The copper ring is cheaper than the silver ring. Which ring is the most expensive?", "gold"],
+      ["March was wetter than April. May was drier than April. Which month was the wettest?", "March"],
+      ["The lake is deeper than the pond. The sea is deeper than the lake. Which one is the shallowest?", "pond"],
+      ["Hana is younger than Ivan. Jon is older than Ivan. Who is the youngest?", "Hana"],
+      ["The soup is hotter than the tea. The coffee is hotter than the soup. Which one is the coldest?", "tea"],
+      ["Nora left after Omar. Pia left before Omar. Who left first?", "Pia"]
     ],
     "unfamiliar": [
       ["Is 51 a prime number? Answer yes or no.", "no"],
@@ -56,7 +80,13 @@
       ["What day comes ten days after a Monday?", "Thursday"],
       ["Which is larger, 3/4 or 2/3?", "3/4"],
       ["What is the plural of the word mouse?", "mice"],
-      ["What is the opposite of ancient?", "modern"]
+      ["What is the opposite of ancient?", "modern"],
+      ["Write the number forty-two in digits.", "42"],
+      ["What is the next number in the sequence 2, 4, 8, 16?", "32"],
+      ["Spell the word level backwards.", "level"],
+      ["Which word does not belong: apple, banana, carrot, hammer?", "hammer"],
+      ["If it is 9 in the morning, what hour was it 12 hours ago, morning or evening?", "evening"],
+      ["Convert 3 kilometers to meters.", "3000"]
     ]
   }
 }

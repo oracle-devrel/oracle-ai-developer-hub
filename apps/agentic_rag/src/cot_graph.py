@@ -60,19 +60,16 @@ def build_cot_graph(agents: Dict[str, Any], checkpointer=None, store=None):
     """
     from langgraph.graph import END, START, StateGraph
 
-    from .agents.agent_factory import normalize_findings
+    from .agents.agent_factory import memory_context, normalize_findings
+    from .agents.plan import plan_steps
 
     def planner(state: CotState) -> CotState:
         context = list(state.get("context") or [])
-        for memory in state.get("recalled_memories") or []:
-            context.append(
-                {"content": f"Recalled from a prior task: {memory}",
-                 "metadata": {"source": "oracle-agent-memory"}}
-            )
+        context += memory_context(state.get("recalled_memories") or [])
         return {"plan": agents["planner"].plan(state["query"], context)}
 
     def researcher(state: CotState) -> CotState:
-        steps = [s for s in (state.get("plan") or "").split("\n") if s.strip()]
+        steps = plan_steps(state.get("plan") or "")
         results = []
         researcher_agent = agents.get("researcher")
         for step in steps:
@@ -87,8 +84,9 @@ def build_cot_graph(agents: Dict[str, Any], checkpointer=None, store=None):
 
     def reasoner(state: CotState) -> CotState:
         reasoning = []
+        memories = memory_context(state.get("recalled_memories") or [])
         for result in state.get("research_results") or []:
-            findings = result.get("findings") or [
+            findings = (result.get("findings") or []) + memories or [
                 {"content": "Using general knowledge",
                  "metadata": {"source": "General Knowledge"}}
             ]
@@ -101,8 +99,10 @@ def build_cot_graph(agents: Dict[str, Any], checkpointer=None, store=None):
         return {"reasoning_steps": reasoning}
 
     def synthesizer(state: CotState) -> CotState:
+        memories = memory_context(state.get("recalled_memories") or [])
         result = agents["synthesizer"].synthesize(
-            state["query"], state.get("reasoning_steps") or []
+            state["query"],
+            [item["content"] for item in memories] + (state.get("reasoning_steps") or []),
         )
         answer = result.get("answer", result) if isinstance(result, dict) else result
         return {"answer": str(answer)}
@@ -133,7 +133,7 @@ def _create_oracle_pool(config: Optional[Dict[str, Any]] = None):
     password = config.get("ORACLE_DB_PASSWORD", "")
     dsn = config.get("ORACLE_DB_DSN", "")
     if not password or not dsn:
-        raise ValueError("Oracle DB credentials not found in config.yaml.")
+        raise ValueError("No database password or DSN is set.")
 
     pool_min = int(config.get("ORACLE_DB_POOL_MIN", os.getenv("ORACLE_DB_POOL_MIN", 1)))
     pool_max = int(config.get("ORACLE_DB_POOL_MAX", os.getenv("ORACLE_DB_POOL_MAX", 8)))
@@ -372,6 +372,7 @@ def run_cot_graph(
         "reasoning_steps": final.get("reasoning_steps", []),
         "context": context,
         "plan": final.get("plan", ""),
+        "steps": [result["step"] for result in final.get("research_results") or []],
         "orchestration": "langgraph",
         "checkpoint_backend": checkpoint_backend,
         "thread_id": thread_id,

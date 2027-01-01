@@ -119,9 +119,7 @@ class ReasoningEvent(Base):
         nullable=False,
         index=True,
     )
-    event_type = Column(
-        String(64), nullable=False, index=True
-    )  # node, task, sample, iteration, refinement, pipeline, react_step, chain_step, text, final
+    event_type = Column(String(64), nullable=False)
     sequence_num = Column(Integer, nullable=False)
     data = Column(Text, nullable=False)  # JSON payload as CLOB
     created_at = Column(DateTime, default=func.now(), nullable=False)

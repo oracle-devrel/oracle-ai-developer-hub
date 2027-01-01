@@ -6,9 +6,8 @@ that are compatible with the OpenAI API specification, allowing
 Open WebUI and other OpenAI-compatible clients to consume our
 reasoning and RAG capabilities.
 
-Now uses ReasoningInterceptor directly (like CLI arena mode) for
-full multi-step streaming output from reasoning agents with real-time
-chunk-by-chunk streaming.
+Every model maps to an agent-reasoning strategy, run through its
+ReasoningInterceptor and streamed chunk by chunk.
 """
 import json
 import time
@@ -22,22 +21,22 @@ from pathlib import Path
 import logging
 from datetime import datetime
 from typing import List, Dict, Any, Optional, AsyncGenerator
+from agent_reasoning import ReasoningInterceptor
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
+from .openai_models import (
+    ChatCompletionRequest, ChatCompletionResponse, ChatCompletionChoice,
+    ChatMessage, ModelList, ModelInfo, UsageInfo,
+    get_model_list, get_model_config
+)
+from .reasoning.ollama_host import ollama_host
+from .web_processor import WebProcessor, is_url
+
 logger = logging.getLogger(__name__)
 
-try:
-    from agent_reasoning import ReasoningInterceptor
-    INTERCEPTOR_AVAILABLE = True
-except ImportError:
-    INTERCEPTOR_AVAILABLE = False
-
-from .openai_models import (  # noqa: E402
-    ChatCompletionRequest, ChatCompletionResponse, ChatCompletionChoice,
-    ChatMessage, ModelList, ModelInfo, UsageInfo, get_model_list, get_model_config
-)
-from .web_processor import WebProcessor, is_url  # noqa: E402
+# Longest wait between two chunks; some strategies make calls that are not streamed.
+STREAM_IDLE_TIMEOUT = 600
 
 router = APIRouter(prefix='/v1', tags=['OpenAI Compatible'])
 
@@ -59,8 +58,8 @@ def init_openai_compat(vector_store, reasoning_ensemble, local_agent=None,
 
     Args:
         vector_store: OraDBVectorStore instance
-        reasoning_ensemble: RAGReasoningEnsemble instance (optional)
-        local_agent: LocalRAGAgent instance for fallback (optional)
+        reasoning_ensemble: RAGReasoningEnsemble instance, reported by /health (optional)
+        local_agent: LocalRAGAgent instance, reported by /health (optional)
         config: Configuration dict (optional)
         event_logger: OraDBEventLogger instance for database logging (optional)
         file_handler: FileHandler instance for @file processing (optional)
@@ -77,9 +76,8 @@ def init_openai_compat(vector_store, reasoning_ensemble, local_agent=None,
     _file_handler = file_handler
     _a2a_handler = a2a_handler
 
-    if INTERCEPTOR_AVAILABLE:
-        _interceptor = ReasoningInterceptor(host=os.getenv('OLLAMA_HOST', 'http://127.0.0.1:11434'))
-        print('✅ ReasoningInterceptor initialized for direct agent streaming', flush=True)
+    _interceptor = ReasoningInterceptor(host=ollama_host())
+    print('✅ ReasoningInterceptor initialized for direct agent streaming', flush=True)
 
 
 def strip_ansi_codes(text):
@@ -318,59 +316,58 @@ def format_file_references_for_display(file_info):
     return '\n'.join(lines)
 
 
-def run_interceptor_streaming(model_name, query, strategy):
+def run_interceptor_streaming(model, messages):
     """
-    Run the ReasoningInterceptor in a thread with REAL-TIME streaming.
+    Run the ReasoningInterceptor in a thread and stream through a queue.
 
-    Uses a queue to communicate between the blocking interceptor thread
-    and the async generator, enabling true chunk-by-chunk streaming
-    just like CLI arena mode.
+    Yields ``('thinking', text)`` for the reasoning trace, ``('answer', text)`` for the
+    final answer, then ``('done', None)`` or ``('error', message)``.
     """
     result_queue = queue.Queue()
 
     def _run():
         try:
-            # Build the model string with strategy tag (e.g., "gemma3:latest+cot")
-            model_with_strategy = f'{model_name}+{strategy}'
-            log_a2a_event('interceptor.generate', 'started',
-                          f'Model: {model_with_strategy}, Query length: {len(query)}')
-
-            # Use streaming mode to get chunks in real-time
-            stream = _interceptor.generate(
-                model=model_with_strategy,
-                prompt=query,
-                stream=True
-            )
-
-            for chunk in stream:
-                response_text = chunk.get('response', '')
-                if response_text:
-                    # Strip ANSI codes from reasoning output
-                    clean_text = strip_ansi_codes(response_text)
-                    if clean_text:
-                        result_queue.put(('chunk', clean_text))
-
-                if chunk.get('done', False):
-                    break
-
+            log_a2a_event('interceptor.chat', 'started', f'Model: {model}')
+            for chunk in _interceptor.chat(
+                model=model, messages=messages, stream=True, think=False
+            ):
+                for kind, key in (('thinking', 'thinking'), ('answer', 'response')):
+                    text = strip_ansi_codes(chunk.get(key) or '')
+                    if text:
+                        result_queue.put((kind, text))
             result_queue.put(('done', None))
-            log_a2a_event('interceptor.generate', 'success',
-                          f'Completed streaming for {model_with_strategy}')
-
+            log_a2a_event('interceptor.chat', 'success', f'Completed streaming for {model}')
         except Exception as e:
             logger.error(f'Interceptor streaming error: {e}')
             result_queue.put(('error', str(e)))
 
-    thread = threading.Thread(target=_run, daemon=True)
-    thread.start()
-
+    threading.Thread(target=_run, daemon=True).start()
     return result_queue
+
+
+def build_reasoning_request(messages, model_config, prompt, rag_context=''):
+    """
+    Build the interceptor's ``(model, messages)`` for a chat request.
+
+    ``prompt`` replaces the last user message (it may carry attached file content) and
+    the retrieved context goes in front of it. Earlier turns are kept as they are.
+    """
+    model = f"{_config.get('model_name', 'qwen3.5:9b')}+{model_config['strategy']}"
+    chat = [
+        {'role': msg.role.value, 'content': extract_text_from_content(msg.content)}
+        for msg in messages
+    ]
+    last_user = max(i for i, msg in enumerate(chat) if msg['role'] == 'user')
+    if rag_context:
+        prompt = f'{rag_context}\n\nUser Question: {prompt}'
+    chat[last_user]['content'] = prompt
+    return model, chat[:last_user + 1]
 
 
 async def generate_streaming_response(
     request: ChatCompletionRequest,
-    model_config: Dict[str, Any],
-    rag_context: str,
+    reasoning_model: str,
+    messages: List[Dict[str, str]],
     rag_results: Optional[List[Dict[str, Any]]] = None,
     file_display_info: Optional[List[Dict[str, Any]]] = None
 ) -> AsyncGenerator[str, None]:
@@ -379,9 +376,9 @@ async def generate_streaming_response(
 
     Yields SSE-formatted chunks compatible with OpenAI's streaming format.
 
-    Uses ReasoningInterceptor directly (like CLI arena mode) for full
-    multi-step streaming output from reasoning agents. Chunks are streamed
-    in real-time as they are generated, not buffered.
+    Chunks are sent as the reasoning agent produces them: the trace as
+    ``reasoning_content`` (Open WebUI shows it as collapsible thinking) and the
+    final answer as ``content``.
 
     When rag_results is provided, displays the retrieved sources visually
     before the main response.
@@ -393,13 +390,15 @@ async def generate_streaming_response(
     created = int(time.time())
     model_name = request.model
 
-    def make_chunk(content=None, role=None, finish_reason=None):
+    def make_chunk(content=None, role=None, finish_reason=None, reasoning=None):
         """Create an SSE-formatted chunk."""
         delta = {}
         if role:
             delta['role'] = role
         if content:
             delta['content'] = content
+        if reasoning:
+            delta['reasoning_content'] = reasoning
 
         chunk_data = {
             'id': completion_id,
@@ -429,99 +428,26 @@ async def generate_streaming_response(
         if sources_display:
             yield make_chunk(content=sources_display)
 
-    strategy = model_config.get('strategy', 'standard')
-    is_reasoning = model_config.get('is_reasoning', False)
-    base_model = _config.get('model_name', 'qwen3.5:9b')
-
-    # Build the full prompt with context
-    messages = request.messages
-    last_message = ''
-    for msg in reversed(messages):
-        if msg.role == 'user' or (hasattr(msg.role, 'value') and msg.role.value == 'user'):
-            last_message = extract_text_from_content(msg.content)
+    log_a2a_event('openai.streaming', 'started', f'Using ReasoningInterceptor: {reasoning_model}')
+    result_queue = run_interceptor_streaming(reasoning_model, messages)
+    loop = asyncio.get_running_loop()
+    while True:
+        try:
+            kind, text = await loop.run_in_executor(
+                None, lambda: result_queue.get(timeout=STREAM_IDLE_TIMEOUT)
+            )
+        except queue.Empty:
+            yield make_chunk(content='\n\n⚠️ Response timeout.')
             break
-
-    full_prompt = last_message
-    if rag_context:
-        full_prompt = f'{rag_context}\n\nUser Question: {last_message}'
-
-    # Use ReasoningInterceptor for reasoning models when available
-    if _interceptor and INTERCEPTOR_AVAILABLE and is_reasoning:
-        try:
-            log_a2a_event('openai.streaming', 'started',
-                          f'Using ReasoningInterceptor with strategy: {strategy}')
-
-            result_queue = run_interceptor_streaming(base_model, full_prompt, strategy)
-
-            while True:
-                try:
-                    msg_type, msg_data = await asyncio.get_event_loop().run_in_executor(
-                        None, lambda: result_queue.get(timeout=120)
-                    )
-
-                    if msg_type == 'chunk':
-                        yield make_chunk(content=msg_data)
-                    elif msg_type == 'done':
-                        break
-                    elif msg_type == 'error':
-                        yield make_chunk(content=f'\n\n⚠️ Error: {msg_data}')
-                        break
-                except queue.Empty:
-                    yield make_chunk(content='\n\n⚠️ Response timeout.')
-                    break
-
-        except Exception as e:
-            logger.error(f'Interceptor streaming failed: {e}')
-            yield make_chunk(content=f'\n\n⚠️ Interceptor error: {str(e)}')
-
-    # Fall back to reasoning ensemble
-    elif _reasoning_ensemble and is_reasoning:
-        try:
-            log_a2a_event('openai.streaming', 'started',
-                          f'Using RAGReasoningEnsemble with strategy: {strategy}')
-
-            result = await _reasoning_ensemble.run(
-                query=full_prompt,
-                strategies=[strategy],
-                use_rag=False,  # RAG already applied above
-            )
-
-            response_text = result.winner.get('response', '')
-            clean_text = strip_ansi_codes(response_text)
-
-            # Stream in small chunks for better UX
-            chunk_size = 50
-            for i in range(0, len(clean_text), chunk_size):
-                yield make_chunk(content=clean_text[i:i + chunk_size])
-                await asyncio.sleep(0.01)
-
-        except Exception as e:
-            logger.error(f'Ensemble streaming failed: {e}')
-            yield make_chunk(content=f'\n\n⚠️ Error: {str(e)}')
-
-    # Fall back to local agent
-    elif _local_agent:
-        try:
-            log_a2a_event('openai.streaming', 'started', 'Using LocalRAGAgent fallback')
-
-            loop = asyncio.get_event_loop()
-            result = await loop.run_in_executor(
-                None, lambda: _local_agent.process_query(full_prompt)
-            )
-
-            response_text = result.get('answer', str(result))
-            clean_text = strip_ansi_codes(response_text)
-
-            chunk_size = 50
-            for i in range(0, len(clean_text), chunk_size):
-                yield make_chunk(content=clean_text[i:i + chunk_size])
-                await asyncio.sleep(0.01)
-
-        except Exception as e:
-            logger.error(f'Local agent streaming failed: {e}')
-            yield make_chunk(content=f'\n\n⚠️ Error: {str(e)}')
-    else:
-        yield make_chunk(content='⚠️ No reasoning backend available. Please check server configuration.')
+        if kind == 'thinking':
+            yield make_chunk(reasoning=text)
+        elif kind == 'answer':
+            yield make_chunk(content=text)
+        elif kind == 'error':
+            yield make_chunk(content=f'\n\n⚠️ Error: {text}')
+            break
+        else:
+            break
 
     # Send finish chunk
     yield make_chunk(finish_reason='stop')
@@ -530,93 +456,39 @@ async def generate_streaming_response(
 
 async def generate_non_streaming_response(
     request: ChatCompletionRequest,
-    model_config: Dict[str, Any],
-    rag_context: str
+    reasoning_model: str,
+    messages: List[Dict[str, str]],
 ) -> ChatCompletionResponse:
     """
     Generate non-streaming chat completion response.
     """
-    completion_id = f'chatcmpl-{uuid.uuid4().hex[:12]}'
-    created = int(time.time())
-
-    strategy = model_config.get('strategy', 'standard')
-    is_reasoning = model_config.get('is_reasoning', False)
-    base_model = _config.get('model_name', 'qwen3.5:9b')
-
-    # Extract last user message
-    messages = request.messages
-    last_message = ''
-    for msg in reversed(messages):
-        if msg.role == 'user' or (hasattr(msg.role, 'value') and msg.role.value == 'user'):
-            last_message = extract_text_from_content(msg.content)
-            break
-
-    full_prompt = last_message
-    if rag_context:
-        full_prompt = f'{rag_context}\n\nUser Question: {last_message}'
-
-    response_text = ''
-
-    # Use ReasoningInterceptor when available
-    if _interceptor and INTERCEPTOR_AVAILABLE and is_reasoning:
-        try:
-            model_with_strategy = f'{base_model}+{strategy}'
-            result = _interceptor.generate(
-                model=model_with_strategy,
-                prompt=full_prompt,
-                stream=False
-            )
-            response_text = strip_ansi_codes(result.get('response', ''))
-        except Exception as e:
-            logger.error(f'Interceptor non-streaming error: {e}')
-            response_text = f'Error: {str(e)}'
-
-    elif _reasoning_ensemble and is_reasoning:
-        try:
-            result = await _reasoning_ensemble.run(
-                query=full_prompt,
-                strategies=[strategy],
-                use_rag=False,
-            )
-            response_text = strip_ansi_codes(result.winner.get('response', ''))
-        except Exception as e:
-            logger.error(f'Ensemble non-streaming error: {e}')
-            response_text = f'Error: {str(e)}'
-
-    elif _local_agent:
-        try:
-            loop = asyncio.get_event_loop()
-            result = await loop.run_in_executor(
-                None, lambda: _local_agent.process_query(full_prompt)
-            )
-            response_text = result.get('answer', str(result))
-        except Exception as e:
-            logger.error(f'Local agent non-streaming error: {e}')
-            response_text = f'Error: {str(e)}'
-    else:
-        response_text = 'No reasoning backend available. Please check server configuration.'
-
-    # Build response
-    response = ChatCompletionResponse(
-        id=completion_id,
+    result = await asyncio.get_running_loop().run_in_executor(
+        None, lambda: _interceptor.chat(model=reasoning_model, messages=messages, think=False)
+    )
+    prompt_tokens = result.get('prompt_eval_count', 0)
+    completion_tokens = result.get('eval_count', 0)
+    return ChatCompletionResponse(
+        id=f'chatcmpl-{uuid.uuid4().hex[:12]}',
         object='chat.completion',
-        created=created,
+        created=int(time.time()),
         model=request.model,
         choices=[
             ChatCompletionChoice(
                 index=0,
-                message=ChatMessage(role='assistant', content=response_text),
+                message=ChatMessage(
+                    role='assistant',
+                    content=strip_ansi_codes(result['response']),
+                    reasoning_content=strip_ansi_codes(result.get('thinking') or '') or None,
+                ),
                 finish_reason='stop'
             )
         ],
         usage=UsageInfo(
-            prompt_tokens=len(full_prompt.split()),
-            completion_tokens=len(response_text.split()),
-            total_tokens=len(full_prompt.split()) + len(response_text.split())
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=prompt_tokens + completion_tokens
         )
     )
-
-    return response
 
 
 def extract_text_from_content(content):
@@ -1063,14 +935,7 @@ async def create_chat_completion(request: ChatCompletionRequest):
         # 2. Determine model/strategy from request.model
         model_config = get_model_config(request.model)
         if not model_config:
-            # Default to standard model config
-            model_config = {
-                'strategy': 'standard',
-                'is_reasoning': False,
-                'use_rag': False,
-                'name': request.model,
-                'description': 'Standard model'
-            }
+            raise HTTPException(status_code=400, detail=f'Unknown model: {request.model}')
 
         # 3. Process Open WebUI embedded sources (persist to RAG)
         for msg in request.messages:
@@ -1094,10 +959,10 @@ async def create_chat_completion(request: ChatCompletionRequest):
         if request.files:
             await process_openwebui_url_uploads(request.files)
 
-        # 6. Do RAG search if model config says use_rag
+        # 6. Search every collection for the -rag models
         rag_context = ''
         rag_results = None
-        use_rag = model_config.get('use_rag', False)
+        use_rag = model_config['rag']
 
         if use_rag and _vector_store:
             rag_results = await unified_rag_search(last_user_message, top_k=5)
@@ -1124,11 +989,15 @@ async def create_chat_completion(request: ChatCompletionRequest):
             except Exception as e:
                 logger.warning(f'Failed to log API event: {e}')
 
+        reasoning_model, messages = build_reasoning_request(
+            request.messages, model_config, last_user_message, rag_context
+        )
+
         # 8. If streaming: return StreamingResponse
         if request.stream:
             return StreamingResponse(
                 generate_streaming_response(
-                    request, model_config, rag_context, rag_results, file_display_info
+                    request, reasoning_model, messages, rag_results, file_display_info
                 ),
                 media_type='text/event-stream',
                 headers={
@@ -1139,7 +1008,7 @@ async def create_chat_completion(request: ChatCompletionRequest):
             )
 
         # 9. If not streaming: return non-streaming response
-        response = await generate_non_streaming_response(request, model_config, rag_context)
+        response = await generate_non_streaming_response(request, reasoning_model, messages)
         return response
 
     except HTTPException:
@@ -1155,7 +1024,7 @@ async def openai_health():
     return {
         'status': 'healthy',
         'timestamp': datetime.now().isoformat(),
-        'interceptor_available': INTERCEPTOR_AVAILABLE,
+        'interceptor_available': _interceptor is not None,
         'vector_store_available': _vector_store is not None,
         'reasoning_ensemble_available': _reasoning_ensemble is not None,
         'local_agent_available': _local_agent is not None,

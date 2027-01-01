@@ -13,6 +13,9 @@ from .a2a_models import A2AResponse, A2AError, DocumentUploadParams, AgentCard
 from .task_manager import TaskManager
 from .agent_registry import AgentRegistry
 from .specialized_agent_cards import get_all_specialized_agent_cards, get_agent_card_by_id
+from .agents.agent_factory import memory_context
+from .agents.plan import plan_steps
+from .reasoning.ollama_host import ollama_host
 from .reasoning.rag_ensemble import RAGReasoningEnsemble
 from .reasoning_agent_cards import get_all_reasoning_agent_cards, get_reasoning_agent_card_by_id
 logger = logging.getLogger(__name__)
@@ -92,6 +95,7 @@ class A2AHandler:
 
     def _load_specialized_agent_model(self):
         '''Load specialized agent model from config'''
+        default = os.getenv('DEFAULT_MODEL', 'qwen3.5:9b')
         try:
             from pathlib import Path
             config_paths = [
@@ -103,10 +107,10 @@ class A2AHandler:
                     with open(config_path, "r") as f:
                         config = yaml.safe_load(f)
                     if config:
-                        return config.get('SPECIALIZED_AGENT_MODEL', 'qwen3.5:9b')
+                        return config.get('SPECIALIZED_AGENT_MODEL') or default
         except Exception as e:
             logger.warning(f'Failed to load specialized agent model from config: {e}')
-        return 'qwen3.5:9b'
+        return default
 
     def _get_reasoning_ensemble(self):
         '''Lazy initialize reasoning ensemble.'''
@@ -256,12 +260,13 @@ class A2AHandler:
     def _call_ollama_api(self, model, prompt, system_prompt=None):
         '''Call Ollama API directly for inference'''
         import requests
-        ollama_host = os.getenv('OLLAMA_HOST', 'http://127.0.0.1:11434')
-        url = f'{ollama_host}/api/generate'
+        url = f'{ollama_host()}/api/generate'
         payload = {
             'model': model,
             'prompt': prompt,
             'stream': False,
+            # Thinking models would spend the 512 tokens below before answering.
+            'think': False,
             'options': {
                 'temperature': 0.7,
                 'num_predict': 512,
@@ -269,13 +274,11 @@ class A2AHandler:
         }
         if system_prompt:
             payload['system'] = system_prompt
-        try:
-            response = requests.post(url, json=payload, timeout=120)
-            response.raise_for_status()
-            return response.json().get('response', '')
-        except Exception as e:
-            logger.error(f'Ollama API call failed: {e}')
-            return f'Error calling Ollama API: {e}'
+        # A failure propagates to handle_agent_query, which returns it as an error
+        # instead of passing it to the next agent as if it were an answer.
+        response = requests.post(url, json=payload, timeout=300)
+        response.raise_for_status()
+        return response.json().get('response', '')
 
     def _get_specialized_agent_card(self, agent_id):
         '''Get the agent card for a specialized agent'''
@@ -348,11 +351,11 @@ class A2AHandler:
             # An anonymous request must never recall another caller's tasks.
             user_id = params.get('user_id') or f"anonymous-{uuid.uuid4().hex}"
             memory = self.agent_memory or getattr(self.rag_agent, 'agent_memory', None)
-            if memory is not None and 'planner' in agent_id:
+            if memory is not None and 'researcher' not in agent_id:
                 recalled = memory.recall(query, user_id=user_id)
                 if recalled:
-                    user_prompt += '\n\nRecalled from prior tasks:\n' + '\n'.join(
-                        f'- {m}' for m in recalled
+                    user_prompt += '\n\nEarlier tasks:\n' + '\n'.join(
+                        item['content'] for item in memory_context(recalled)
                     )
 
             # Call Ollama API
@@ -377,14 +380,17 @@ class A2AHandler:
                     status='success',
                 )
 
-            # The agent response is the answer, not an additional intermediate turn.
+            # Only the Synthesizer's response is the task's answer. The others are working
+            # notes: kept in the thread, but not recalled later as facts.
             memory_thread_id = None
             if memory is not None:
+                is_answer = 'synthesizer' in agent_id
                 memory_thread_id = memory.record_task(
                     params.get('task_id'),
                     query,
-                    response_text,
+                    response_text if is_answer else '',
                     user_id=user_id,
+                    turns=None if is_answer else [{'content': response_text}],
                 )
 
             # Build response with agent-type-specific keys for frontend compatibility
@@ -399,7 +405,7 @@ class A2AHandler:
             # Map response into role-specific keys for the A2A clients
             if 'planner' in agent_id:
                 result_data['plan'] = response_text
-                result_data['steps'] = [s.strip() for s in response_text.split('\n') if s.strip()]
+                result_data['steps'] = plan_steps(response_text)
             elif 'researcher' in agent_id:
                 # Query vector store for actual findings
                 try:

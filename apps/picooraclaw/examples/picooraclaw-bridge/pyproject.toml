@@ -1,0 +1,22 @@
+[project]
+name = "picooraclaw-bridge"
+version = "0.1.0"
+description = "Python bridge from PicoOraClaw (Go) PICO_* memory to oracleagentmemory, langchain-oracledb, langgraph-oracledb and oracledb"
+requires-python = ">=3.12"
+dependencies = [
+    "oracledb",
+    "oracleagentmemory",
+    "langchain-oracledb",
+    "langgraph-oracledb",
+    "langgraph",
+    "langchain-core",
+    "numpy",
+]
+
+[dependency-groups]
+dev = ["pytest", "nbformat", "nbclient", "ipykernel", "matplotlib"]
+
+[tool.pytest.ini_options]
+markers = [
+    "integration: requires the demo Oracle DB (PICO_DEMO schema, .env present)",
+]

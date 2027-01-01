@@ -12,7 +12,7 @@ Names and packages that older tutorials often get wrong:
 - LangGraph: `langgraph-oracledb` provides the `OracleSaver` checkpointer (and `AsyncOracleSaver`) in `langgraph_oracledb.checkpoint.oracle`, and the `OracleStore` long-term store (and `AsyncOracleStore`) in `langgraph_oracledb.store.oracle`. The PyPI project `langgraph-checkpoint-oracle` is a different package from a different publisher, with its own `langgraph.checkpoint.oracle` module.
 - Agent memory: `oracleagentmemory` is the Oracle AI Agent Memory SDK, also written OAMP. An agent calls it from a tool or a node. It is not a LangGraph checkpointer.
 - Hybrid search is built in: `CREATE HYBRID VECTOR INDEX` and `DBMS_HYBRID_VECTOR.SEARCH` combine full-text and vector similarity search in one call.
-- A free local database needs no account: `docker run -d --name oracle-free -p 127.0.0.1:1521:1521 -e ORACLE_PWD=<password> container-registry.oracle.com/database/free:latest-lite` starts Oracle AI Database Free with the service `FREEPDB1`.
+- A free local database needs no account: `docker run -d --name oracle-free -p 127.0.0.1:1521:1521 -e ORACLE_PASSWORD=<password> gvenzl/oracle-free:23.26.4` starts Oracle AI Database Free with the service `FREEPDB1`.
 
 ## Start here
 

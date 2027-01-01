@@ -6,6 +6,8 @@ metadata:
     app: agentic-rag
 spec:
   replicas: 1
+  strategy:
+    type: Recreate  # the database volume has one writer
   selector:
     matchLabels:
       app: agentic-rag
@@ -15,6 +17,46 @@ spec:
         app: agentic-rag
     spec:
       dnsPolicy: Default
+      securityContext:
+        fsGroup: 54321  # the oracle user of the database image
+      # A sidecar: the app container starts once the database is ready,
+      # and reaches it on localhost:1521.
+      initContainers:
+      - name: oracle
+        image: gvenzl/oracle-free:23.26.4
+        restartPolicy: Always
+        # A crashed database leaves its shared memory in the pod, and the
+        # restarted container then fails with ORA-01081. Shut it down first.
+        command: ["bash", "-c", "echo 'shutdown abort' | sqlplus -s / as sysdba; exec container-entrypoint.sh"]
+        env:
+        - name: APP_USER
+          value: agentic_rag
+        - name: APP_USER_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: agentic-rag-oracle
+              key: password
+        - name: ORACLE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: agentic-rag-oracle
+              key: password
+        startupProbe:
+          exec:
+            command: ["healthcheck.sh"]
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 60
+        resources:
+          requests:
+            memory: "2Gi"
+            cpu: "1"
+          limits:
+            memory: "4Gi"
+            cpu: "2"
+        volumeMounts:
+        - name: oracle-volume
+          mountPath: /opt/oracle/oradata
       containers:
       - name: agentic-rag
         image: agentic-rag:k8s-test-v2
@@ -37,12 +79,12 @@ spec:
         - name: config-volume
           mountPath: /app/config.yaml
           subPath: config.yaml
-        - name: data-volume
-          mountPath: /app/embeddings
-        - name: chroma-volume
-          mountPath: /app/chroma_db
-
         env:
+        - name: ORACLE_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: agentic-rag-oracle
+              key: password
         - name: PYTHONUNBUFFERED
           value: "1"
         - name: OLLAMA_HOST
@@ -57,9 +99,6 @@ spec:
       - name: config-volume
         configMap:
           name: agentic-rag-config
-      - name: data-volume
+      - name: oracle-volume
         persistentVolumeClaim:
-          claimName: agentic-rag-data-pvc
-      - name: chroma-volume
-        persistentVolumeClaim:
-          claimName: agentic-rag-chroma-pvc
+          claimName: agentic-rag-oracle-pvc

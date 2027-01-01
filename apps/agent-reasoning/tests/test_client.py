@@ -67,7 +67,7 @@ class TestOllamaClient:
 
         list(client.generate("test", stream=False, stop=["Observation:"]))
         call_data = mock_req.post.call_args[1]["json"]
-        assert call_data["stop"] == ["Observation:"]
+        assert call_data["options"]["stop"] == ["Observation:"]
 
     @patch("agent_reasoning.client.requests")
     def test_generate_passes_system_prompt(self, mock_req):
@@ -83,20 +83,19 @@ class TestOllamaClient:
         assert call_data["system"] == "You are helpful"
 
     @patch("agent_reasoning.client.requests")
-    def test_generate_default_params(self, mock_req):
-        """Default parameters should be set correctly."""
+    def test_generate_sampling_options(self, mock_req):
+        """Ollama only honors sampling parameters under options."""
         client = _make_client()
         mock_response = MagicMock()
         mock_response.json.return_value = {"response": "ok"}
         mock_response.raise_for_status = MagicMock()
         mock_req.post.return_value = mock_response
 
-        list(client.generate("test", stream=False))
+        options = {"temperature": 0, "top_k": 8, "top_p": 0.75, "num_predict": 128}
+        list(client.generate("test", stream=False, **options))
         call_data = mock_req.post.call_args[1]["json"]
-        assert call_data["temperature"] == 0.7
-        assert call_data["top_k"] == 40
-        assert call_data["top_p"] == 0.9
-        assert call_data["num_predict"] == 2048
+        assert call_data["options"] == options
+        assert options.keys().isdisjoint(call_data)
 
     @patch("agent_reasoning.client.requests")
     def test_generate_no_stop_when_none(self, mock_req):
@@ -109,7 +108,7 @@ class TestOllamaClient:
 
         list(client.generate("test", stream=False))
         call_data = mock_req.post.call_args[1]["json"]
-        assert "stop" not in call_data
+        assert "stop" not in call_data["options"]
 
     @patch("agent_reasoning.client.requests")
     def test_generate_no_system_when_none(self, mock_req):
@@ -193,19 +192,6 @@ class TestOllamaClient:
 
         chunks = list(client.generate("test", stream=False))
         assert chunks == [""]
-
-    @patch("agent_reasoning.client.requests")
-    def test_generate_custom_temperature(self, mock_req):
-        """Custom temperature should override the default."""
-        client = _make_client()
-        mock_response = MagicMock()
-        mock_response.json.return_value = {"response": "ok"}
-        mock_response.raise_for_status = MagicMock()
-        mock_req.post.return_value = mock_response
-
-        list(client.generate("test", stream=False, temperature=0.2))
-        call_data = mock_req.post.call_args[1]["json"]
-        assert call_data["temperature"] == 0.2
 
     @patch("agent_reasoning.client.requests")
     def test_generate_http_error(self, mock_req):

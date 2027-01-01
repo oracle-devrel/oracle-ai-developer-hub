@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from agent_reasoning import ReasoningEnsemble
 
+from .ollama_host import ollama_host
+
 
 @dataclass
 class ExecutionEvent:
@@ -66,6 +68,7 @@ class RAGReasoningEnsemble:
         'ltm': 'Least-to-Most',
         'recursive': 'Recursive',
         'rlm': 'Recursive',
+        'auto': 'Auto',
     }
 
     def __init__(self, model_name="qwen3.5:9b", vector_store=None, event_logger=None, similarity_threshold=0.85):
@@ -81,7 +84,11 @@ class RAGReasoningEnsemble:
         self.model_name = model_name
         self.vector_store = vector_store
         self.event_logger = event_logger
-        self.ensemble = ReasoningEnsemble(model_name=model_name, similarity_threshold=similarity_threshold)
+        self.ensemble = ReasoningEnsemble(
+            model_name=model_name,
+            similarity_threshold=similarity_threshold,
+            host=ollama_host(),
+        )
 
     @property
     def available_strategies(self):
@@ -96,6 +103,7 @@ class RAGReasoningEnsemble:
             'decomposed',
             'least_to_most',
             'recursive',
+            'auto',
         ]
 
     def get_strategy_display_name(self, strategy):
@@ -123,76 +131,14 @@ class RAGReasoningEnsemble:
         Returns:
             ReasoningResult with winner, all responses, execution trace, etc.
         """
-        start_time = time.time()
         execution_trace = []
-        rag_context = None
-
-        def log_event(event_type, message, data=None):
-            event = ExecutionEvent(
-                timestamp=datetime.now().strftime('%H:%M:%S'),
-                event_type=event_type,
-                message=message,
-                data=data,
-            )
-            execution_trace.append(event)
-            return event
-
-        log_event('start', f'Starting ensemble with {len(strategies)} strategies')
-        augmented_query = query
-        if use_rag and self.vector_store:
-            log_event('rag', f'Retrieving context from {collection} Collection...')
-            rag_context = await self._retrieve_context(query, collection)
-            if rag_context and rag_context.get('chunks'):
-                chunks_count = len(rag_context['chunks'])
-                avg_score = rag_context.get('avg_score', 0)
-                log_event('rag', f'Found {chunks_count} relevant chunks (score: {avg_score:.2f})', {
-                    'chunks': chunks_count,
-                    'score': avg_score,
-                })
-                augmented_query = self._build_augmented_prompt(query, rag_context)
+        async for event in self.run_with_streaming(query, strategies, use_rag, collection, config):
+            if event.event_type == 'result':
+                result = event.data['result']
             else:
-                log_event('rag', 'No relevant context found, proceeding without RAG')
-        log_event('strategy_start', 'Launching strategies in parallel...')
-        for strategy in strategies:
-            name = self.get_strategy_display_name(strategy)
-            log_event('strategy_start', f'{name}: starting')
-        result = await self.ensemble.run(augmented_query, strategies, config)
-        for resp in result['all_responses']:
-            name = self.get_strategy_display_name(resp['strategy'])
-            duration = resp['duration_ms'] / 1000
-            if resp.get('error'):
-                log_event('strategy_complete', f'{name}: failed', {
-                    'error': True,
-                })
-                continue
-            log_event('strategy_complete', f'{name}: complete ({duration:.1f}s)', {
-                'duration_ms': resp['duration_ms'],
-            })
-        if result['voting_details']:
-            log_event('voting', f'Clustering {len(result["all_responses"])} responses')
-            winner = result['winner']
-            name = self.get_strategy_display_name(winner['strategy'])
-            log_event('voting', f'Winner: {name} ({winner["vote_count"]}/{len(result["all_responses"])} votes)')
-        total_duration = (time.time() - start_time) * 1000
-        log_event('complete', f'Ensemble complete ({total_duration / 1000:.1f}s total)')
-        if self.event_logger:
-            await self._log_reasoning_event(
-                query=query,
-                strategies=strategies,
-                result=result,
-                rag_context=rag_context,
-                use_rag=use_rag,
-                collection=collection,
-                total_duration_ms=total_duration,
-            )
-        return ReasoningResult(
-            winner=result['winner'],
-            all_responses=result['all_responses'],
-            execution_trace=execution_trace,
-            rag_context=rag_context,
-            total_duration_ms=total_duration,
-            voting_details=result['voting_details'],
-        )
+                execution_trace.append(event)
+        result.execution_trace = execution_trace
+        return result
 
     async def run_with_streaming(
         self,
@@ -235,18 +181,43 @@ class RAGReasoningEnsemble:
         for strategy in strategies:
             name = self.get_strategy_display_name(strategy)
             yield make_event('strategy_start', f'{name}: starting')
-        result = await self.ensemble.run(augmented_query, strategies, config)
-        for resp in result['all_responses']:
-            name = self.get_strategy_display_name(resp['strategy'])
-            duration = resp['duration_ms'] / 1000
-            yield make_event('strategy_complete', f'{name}: complete ({duration:.1f}s)')
+        # The strategy does the reasoning, so the model's own thinking stays off.
+        config = {s: {**(config or {}).get(s, {}), 'think': False} for s in strategies}
+        finished = asyncio.Queue()
+        run = asyncio.create_task(
+            self.ensemble.run(augmented_query, strategies, config, on_response=finished.put_nowait)
+        )
+        run.add_done_callback(lambda _: finished.put_nowait(None))
+        try:
+            while (resp := await finished.get()) is not None:
+                name = self.get_strategy_display_name(resp['strategy'])
+                if resp.get('error'):
+                    yield make_event('strategy_error', f'{name}: failed. {resp["response"]}')
+                else:
+                    yield make_event('strategy_complete', f'{name}: complete ({resp["duration_ms"] / 1000:.1f}s)')
+            result = await run
+        finally:
+            run.cancel()  # does nothing once finished; stops the run when the client leaves
+        if result['winner']['strategy'] is None:
+            errors = '; '.join(resp['response'] for resp in result['all_responses'])
+            raise RuntimeError(f"{result['winner']['response']}. {errors}")
         if result['voting_details']:
             yield make_event('voting', f'Clustering {len(result["all_responses"])} responses')
             winner = result['winner']
             name = self.get_strategy_display_name(winner['strategy'])
-            yield make_event('voting', f'Winner: {name} ({winner["vote_count"]} votes)')
+            yield make_event('voting', f'Winner: {name} ({winner["vote_count"]}/{len(result["all_responses"])} votes)')
         total_duration = (time.time() - start_time) * 1000
         yield make_event('complete', f'Ensemble complete ({total_duration / 1000:.1f}s)')
+        if self.event_logger:
+            await self._log_reasoning_event(
+                query=query,
+                strategies=strategies,
+                result=result,
+                rag_context=rag_context,
+                use_rag=use_rag,
+                collection=collection,
+                total_duration_ms=total_duration,
+            )
         final_result = ReasoningResult(
             winner=result['winner'],
             all_responses=result['all_responses'],

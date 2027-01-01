@@ -15,16 +15,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .local_rag_agent import LocalRAGAgent
+from .OraDBVectorStore import OraDBVectorStore
 from .pdf_processor import PDFProcessor
-from .store import VectorStore
-
-
-# Try to import OraDBVectorStore
-try:
-    from .OraDBVectorStore import OraDBVectorStore
-    ORACLE_DB_AVAILABLE = True
-except ImportError:
-    ORACLE_DB_AVAILABLE = False
 
 # A2A Protocol imports
 from .a2a_models import A2ARequest, A2AResponse
@@ -113,18 +105,9 @@ except Exception as e:
     print(f"⚠️ PDFProcessor init failed (Oracle DB unavailable): {e}")
     pdf_processor = None
 
-# Initialize vector store (prefer Oracle DB if available)
-if ORACLE_DB_AVAILABLE:
-    try:
-        vector_store = OraDBVectorStore()
-        print("Using Oracle AI Database 26ai for vector storage")
-    except Exception as e:
-        print(f"Error initializing Oracle DB: {str(e)}")
-        print("Falling back to ChromaDB")
-        vector_store = VectorStore()
-else:
-    vector_store = VectorStore()
-    print("Using ChromaDB for vector storage (Oracle DB not available)")
+# Initialize vector store. Without a database the app stops here with the reason.
+vector_store = OraDBVectorStore()
+print("Using Oracle AI Database 26ai for vector storage")
 
 # Check for Ollama availability
 try:
@@ -146,10 +129,10 @@ except Exception as e:
     print(f"⚠️ Agent Memory disabled: {e}")
     agent_memory = None
 
-# Initialize RAG agent - using Ollama with gemma3:270m (default)
+# Initialize RAG agent with the model shown in Settings
 try:
-    print("\nInitializing Local RAG Agent with gemma3:270m...")
-    rag_agent = LocalRAGAgent(vector_store=vector_store, model_name="gemma3:270m",
+    print(f"\nInitializing Local RAG Agent with {get_current_model()}...")
+    rag_agent = LocalRAGAgent(vector_store=vector_store, model_name=get_current_model(),
                               agent_memory=agent_memory if agent_memory is not None else False)
     print("Successfully initialized Local RAG Agent.")
 except Exception as e:
@@ -169,7 +152,7 @@ if REASONING_ENSEMBLE_AVAILABLE:
     try:
         print("\nInitializing Reasoning Ensemble for OpenAI-compatible API...")
         reasoning_ensemble = RAGReasoningEnsemble(
-            model_name="gemma3:270m",
+            model_name=get_current_model(),
             vector_store=vector_store,
             event_logger=event_logger if EVENT_LOGGING_ENABLED else None
         )
@@ -194,7 +177,7 @@ init_openai_compat(
     vector_store=vector_store,
     reasoning_ensemble=reasoning_ensemble,
     local_agent=rag_agent,
-    config={},
+    config={"model_name": get_current_model()},
     event_logger=event_logger if EVENT_LOGGING_ENABLED else None,
     file_handler=file_handler,
     a2a_handler=a2a_handler
@@ -234,6 +217,7 @@ def on_model_change(new_model_name: str):
     # Reinitialize local agent
     try:
         rag_agent = LocalRAGAgent(vector_store=vector_store, model_name=new_model_name, agent_memory=agent_memory if agent_memory is not None else False)
+        a2a_handler.rag_agent = rag_agent
         print(f"✅ Local RAG Agent updated to {new_model_name}")
     except Exception as e:
         print(f"⚠️ Failed to update Local RAG Agent: {str(e)}")
@@ -267,6 +251,7 @@ class QueryResponse(BaseModel):
     context: List[dict]
     reasoning_steps: Optional[List[str]] = None
     plan: Optional[str] = None
+    steps: Optional[List[str]] = None  # the plan, one entry per step that ran
     task_id: Optional[str] = None
     memory_thread_id: Optional[str] = None
     recalled_memories: Optional[List[str]] = None
@@ -292,10 +277,14 @@ async def upload_pdf(file: UploadFile = File(...)):
         # Process the PDF
         if not pdf_processor:
             raise HTTPException(status_code=503, detail="PDF processor not available (Oracle DB may be unreachable)")
-        chunks, document_id = pdf_processor.process_pdf(temp_path)
+        chunks, document_id = await asyncio.to_thread(pdf_processor.process_pdf, temp_path)
         
+        # Show the user's file name in the sources, not the temporary path
+        for chunk in chunks:
+            chunk["metadata"]["source"] = file.filename
+
         # Add chunks to vector store
-        vector_store.add_pdf_chunks(chunks, document_id=document_id)
+        await asyncio.to_thread(vector_store.add_pdf_chunks, chunks, document_id=document_id)
         
         # Clean up
         os.remove(temp_path)
@@ -349,8 +338,8 @@ async def upload_pdf(file: UploadFile = File(...)):
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/query", response_model=QueryResponse)
-async def query(request: QueryRequest):
-    """Process a query using the RAG agent"""
+def query(request: QueryRequest):
+    """Process a query using the RAG agent (runs in the threadpool, as it blocks on the LLM)"""
     start_time = time.time()
     model_name = request.model if request.model else "default"
     
@@ -700,10 +689,10 @@ async def get_sync_status():
 
 
 _COLLECTION_DEFS = (
-    ("pdf", "PDF", "PDFCOLLECTION", "pdf_collection"),
-    ("web", "Web", "WEBCOLLECTION", "web_collection"),
-    ("repository", "Repository", "REPOCOLLECTION", "repo_collection"),
-    ("general", "General", "GENERALCOLLECTION", "general_collection"),
+    ("pdf", "PDF", "PDFCOLLECTION"),
+    ("web", "Web", "WEBCOLLECTION"),
+    ("repository", "Repository", "REPOCOLLECTION"),
+    ("general", "General", "GENERALCOLLECTION"),
 )
 _REASONING_COLLECTIONS = {
     "PDF": "PDF",
@@ -717,32 +706,18 @@ _REASONING_COLLECTIONS = {
 }
 
 
-def _oracle_vector_store() -> bool:
-    return hasattr(vector_store, "connection")
-
-
-def _vector_store_label() -> str:
-    return "Oracle AI Database 26ai" if _oracle_vector_store() else "ChromaDB"
-
-
 def _collection_counts() -> dict:
     counts = {}
-    for key, _label, oracle_name, chroma_attr in _COLLECTION_DEFS:
-        count = 0
+    for key, _label, table in _COLLECTION_DEFS:
         try:
-            if hasattr(vector_store, "get_collection_count"):
-                count = int(vector_store.get_collection_count(oracle_name) or 0)
-            else:
-                collection = getattr(vector_store, chroma_attr, None)
-                if collection is not None:
-                    count = int(collection.count())
+            counts[key] = int(vector_store.get_collection_count(table) or 0)
         except Exception:
-            count = 0
-        counts[key] = count
+            counts[key] = 0
     return counts
 
 
 def _specialized_agent_model() -> str:
+    default = os.getenv("DEFAULT_MODEL", "qwen3.5:9b")
     try:
         import yaml
 
@@ -752,10 +727,10 @@ def _specialized_agent_model() -> str:
         ):
             if config_path.exists():
                 config = yaml.safe_load(config_path.read_text()) or {}
-                return config.get("SPECIALIZED_AGENT_MODEL", "qwen3.5:9b")
+                return config.get("SPECIALIZED_AGENT_MODEL") or default
     except Exception:
-        return "qwen3.5:9b"
-    return "qwen3.5:9b"
+        return default
+    return default
 
 
 class UrlIngestRequest(BaseModel):
@@ -782,12 +757,12 @@ async def list_collections():
     """Collection names and chunk counts for the UI library view."""
     counts = _collection_counts()
     return {
-        "vector_store": _vector_store_label(),
-        "oracle_active": _oracle_vector_store(),
+        "vector_store": "Oracle AI Database 26ai",
+        "oracle_active": True,
         "total_chunks": sum(counts.values()),
         "collections": [
             {"key": key, "name": label, "chunks": counts[key]}
-            for key, label, _oracle, _chroma in _COLLECTION_DEFS
+            for key, label, _table in _COLLECTION_DEFS
         ],
     }
 
@@ -806,8 +781,8 @@ async def system_status():
     return {
         "service": "Agentic RAG",
         "version": "1.0.0",
-        "vector_store": _vector_store_label(),
-        "oracle_active": _oracle_vector_store(),
+        "vector_store": "Oracle AI Database 26ai",
+        "oracle_active": True,
         "model": get_current_model(),
         "specialized_agent_model": _specialized_agent_model(),
         "ollama_available": bool(ollama_available),
@@ -832,7 +807,7 @@ async def ingest_url(request: UrlIngestRequest):
         chunks = await asyncio.to_thread(WebProcessor().process_url, url)
         if not chunks:
             raise HTTPException(status_code=400, detail="No content extracted from URL")
-        vector_store.add_web_chunks(chunks, source_id=url)
+        await asyncio.to_thread(vector_store.add_web_chunks, chunks, source_id=url)
         if EVENT_LOGGING_ENABLED:
             event_logger.log_document_event(
                 document_type="web",
@@ -866,7 +841,7 @@ async def ingest_repo(request: RepoIngestRequest):
         chunks, document_id = await asyncio.to_thread(RepoProcessor().process_repo, repo_path)
         if not chunks:
             raise HTTPException(status_code=400, detail="No content extracted from repository")
-        vector_store.add_repo_chunks(chunks, document_id=document_id)
+        await asyncio.to_thread(vector_store.add_repo_chunks, chunks, document_id=document_id)
         if EVENT_LOGGING_ENABLED:
             event_logger.log_document_event(
                 document_type="repository",

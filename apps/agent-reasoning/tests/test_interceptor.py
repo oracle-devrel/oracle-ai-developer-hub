@@ -27,6 +27,17 @@ class TestReasoningInterceptor:
             assert result["done"] is True
             assert result["response"] == "result"
 
+    def test_agent_uses_the_interceptor_host(self):
+        """The host passed to the interceptor must reach the agent's client."""
+        from agent_reasoning.interceptor import ReasoningInterceptor
+
+        host = "http://ollama.example:9999"
+        with patch("agent_reasoning.client.requests.post") as post:
+            post.return_value.iter_lines.return_value = [b'{"response": "ok", "done": true}']
+            ReasoningInterceptor(host=host).generate(model="gemma3+cot", prompt="test")
+
+        assert post.call_args.args[0] == f"{host}/api/generate"
+
     def test_no_strategy_defaults_to_standard(self):
         """Model name without '+' should use standard strategy."""
         from agent_reasoning.interceptor import ReasoningInterceptor

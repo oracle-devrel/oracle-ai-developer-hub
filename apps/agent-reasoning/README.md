@@ -181,7 +181,7 @@ client = ReasoningInterceptor(host="http://192.168.1.100:11434")
 
 ## 📓 Notebooks
 
-Interactive Jupyter notebooks demonstrating agent reasoning capabilities:
+[When is it worth thinking harder?](../../notebooks/agent_reasoning_oracle_memory.ipynb) An agent stores which strategy worked on practice questions, then uses that to choose on new ones.
 
 | Name | Description | Stack | Link |
 | ---- | ----------- | ----- | ---- |

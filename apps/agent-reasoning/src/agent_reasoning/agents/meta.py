@@ -108,7 +108,7 @@ class MetaReasoningAgent(BaseAgent):
 
             agent_class = CoTAgent
 
-        agent = agent_class(model=self.client.model)
+        agent = agent_class(model=self.client.model, base_url=self.client.base_url)
 
         yield StreamEvent(event_type="text", data=f"--- Delegating to {agent.name} ---\n\n")
 

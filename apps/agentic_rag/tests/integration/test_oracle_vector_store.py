@@ -1,6 +1,6 @@
 """Integration tests: OraDBVectorStore against a real Oracle DB.
 
-Requires a running Oracle DB Free container (see docker-compose.test.yml).
+Requires a running Oracle DB Free container (see docker-compose.yml).
 Skips gracefully if the DB isn't reachable. Uses DeterministicEmbedding
 (from conftest.py) so the in-DB ONNX model is not required.
 

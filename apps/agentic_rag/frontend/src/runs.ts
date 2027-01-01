@@ -1,4 +1,5 @@
 import { a2a, normalizeSourceChunk, streamReasoning } from "./api";
+import { plainText } from "./text";
 import type {
   A2AExchange,
   AgentCard,
@@ -450,8 +451,7 @@ async function executeLocalCot(
     });
     captureThread(run, result);
     const plan = String(result.plan ?? "");
-    const planSteps = plan
-      .split("\n")
+    const planSteps = (Array.isArray(result.steps) ? result.steps.map(String) : plan.split("\n"))
       .map((item) => item.trim())
       .filter(Boolean);
     const reasoningSteps = Array.isArray(result.reasoning_steps)
@@ -645,6 +645,9 @@ async function executeEnsemble(options: ExecuteOptions): Promise<void> {
         } else if (event.event_type === "strategy_complete") {
           const match = (strategies ?? []).find((item) => message.includes(item.name));
           if (match) updateStrategy(match.key, { status: "done" });
+        } else if (event.event_type === "strategy_error") {
+          const match = (strategies ?? []).find((item) => message.startsWith(`${item.name}:`));
+          if (match) updateStrategy(match.key, { status: "error", output: message });
         }
         emit(run, onUpdate);
       }
@@ -661,30 +664,27 @@ async function executeEnsemble(options: ExecuteOptions): Promise<void> {
         return {
           ...item,
           status: response?.error ? "error" : "done",
-          response: response?.error ?? response?.response,
+          response: response?.response,
           durationMs: response?.duration_ms,
           isWinner: item.key === winnerKey,
         };
       });
       for (const item of run.ensemble.strategies) {
         const response = allResponses.find((entry) => entry.strategy === item.key);
-        const plain = (response?.response ?? "")
-          .replace(/[#*_`>]/g, "")
-          .replace(/\s+/g, " ")
-          .trim();
+        const plain = plainText(response?.response ?? "");
         const preview = plain.length > 160 ? `${plain.slice(0, 160)}…` : plain;
         patchStage(run, `strategy-${item.key}`, {
           status: response?.error ? "error" : "done",
-          output: response?.error ?? preview,
+          output: preview,
           detail: item.isWinner ? "Winner" : undefined,
         });
       }
-      run.ensemble.winner = winnerKey;
     }
     const winnerName =
       run.ensemble?.strategies.find((item) => item.key === winnerKey)?.name ??
       winnerKey ??
       "Unknown";
+    if (run.ensemble) run.ensemble.winner = winnerName;
     const votes = result.winner?.vote_count;
     patchStage(run, "vote", {
       status: "done",

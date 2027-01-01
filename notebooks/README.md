@@ -13,6 +13,18 @@ The notebooks cover various aspects of AI development including:
 - **Vector Search**: Implementing vector similarity search and embeddings
 - **Evaluation & Metrics**: Measuring and evaluating AI system performance
 
+## Agent memory in applications
+
+These notebooks run the apps in this repository, so clone it first. If you have no database, the
+[quickstart](../quickstart/README.md) starts one. Everything runs locally: embeddings in the database, chat models in Ollama.
+
+| Question | Walkthrough | What to check |
+| --- | --- | --- |
+| Does an agent really remember, or does it only sound like it? | [Agentic RAG](./agentic_rag_walkthrough.ipynb) | One of four agents goes down and its task resumes. Then two users ask what was changed last week, and only one of them has told the agents. |
+| Can an MCP client remember users without write access to the source? | [Your AI Agent Wants Your Data, Part 3](./your_ai_agent_wants_your_data_part3.ipynb) | Try a `DELETE` with both of the agent's logins, ask one question as three people, then stop a false memory from leaking data. |
+| When is step-by-step reasoning worth its cost? | [Agent Reasoning](./agent_reasoning_oracle_memory.ipynb) | An agent learns it from practice, then sits an exam against four fixed strategies and a simple rule. |
+| Can a Python agent and a Go assistant share one memory? | [PicoOraClaw](./picooraclaw_walkthrough.ipynb) | Each answers from what the other stored. Deleting the shared row clears it for both, but not the copies. |
+
 ## Notebooks
 
 | Title                                                                 | Stack                                                                                            | Use Case                                                                                                                                                                                                                                                                                                                                                                                                     | Notebook                                                                                                                                                                                                                                                                                                                                                |

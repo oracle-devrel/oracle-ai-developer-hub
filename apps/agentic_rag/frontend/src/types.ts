@@ -91,7 +91,8 @@ export interface ReasoningResponseItem {
   strategy?: string;
   response?: string;
   duration_ms?: number;
-  error?: string;
+  /** True when the strategy failed; `response` then holds the reason. */
+  error?: boolean;
 }
 
 export interface ReasoningResult {

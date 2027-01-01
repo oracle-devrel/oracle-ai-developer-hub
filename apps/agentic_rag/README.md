@@ -2,6 +2,8 @@
 
 > Background article: [Build a Scalable Multi Agent RAG system with A2A Protocol and LangChain](https://blogs.oracle.com/developers/build-a-scalable-multi-agent-rag-system-with-a2a-protocol-and-langchain) — this app (`apps/agentic_rag`) is the code behind it.
 
+[Run the Agentic RAG walkthrough](../../notebooks/agentic_rag_walkthrough.ipynb) to see what the agent recalls from an earlier task, what it invents when it recalls nothing, and what the checkpoint keeps.
+
 ## Introduction
 
 An intelligent RAG (Retrieval Augmented Generation) system that uses an LLM agent to make decisions about information retrieval and response generation. The system processes PDF documents, web pages and code repositories, and answers questions from the knowledge base you select.
@@ -36,12 +38,12 @@ Here you can find a result of using Chain of Thought (CoT) reasoning:
 
 1. Install and run **Ollama** (required for local LLM inference):
    - [Download Ollama](https://ollama.com/download)
-   - Pull the default model:
+   - Pull the default models:
      ```bash
-     ollama pull gemma3:270m
-     # or the 4b model
-     ollama pull gemma3:latest
+     ollama pull qwen3.5:9b    # web UI, Open WebUI and A2A agents
+     ollama pull gemma3:270m   # REST /query and CLI fallback
      ```
+     To use another model, set `DEFAULT_MODEL` in the environment. `SPECIALIZED_AGENT_MODEL` in `config.yaml` sets the A2A agents apart from it.
 
 2. (Optional) For specialized agents, you may pull other Ollama models:
    ```bash
@@ -70,27 +72,21 @@ Here you can find a result of using Chain of Thought (CoT) reasoning:
     ollama pull <model> # see ollama.com/models
     ```
 
-4. Connect an Oracle AI Database. Copy `config_example.yaml` to `config.yaml` and set `ORACLE_DB_USERNAME`,
-   `ORACLE_DB_PASSWORD` and `ORACLE_DB_DSN`. On a local Oracle AI Database Free container, connect as a regular
-   user and not as `SYSTEM`: the `SYSTEM` tablespace cannot hold the `JSON` columns the vector store creates
-   (`ORA-43853`). As `SYSDBA`, connected to the `FREEPDB1` pluggable database:
-
-    ```sql
-    create user raguser identified by "<password>" default tablespace users quota unlimited on users;
-    grant connect, resource, db_developer_role, create mining model to raguser;
-    grant execute on dbms_vector to raguser;
-    grant execute on utl_file to raguser;
-    grant read, write on directory data_pump_dir to raguser;
-    ```
-
-5. Load the in-database embedding model `ALL_MINILM_L12_V2`:
+4. Start the database. The app stores documents, checkpoints and agent memory in Oracle AI Database. Without one of
+   your own, use the free container in `docker-compose.yml` ([gvenzl/oracle-free](https://github.com/gvenzl/oci-oracle-free)):
 
     ```bash
-    python -m src.load_model
+    echo 'ORACLE_DB_PASSWORD=<password>' > .env
+    docker compose up -d --wait
     ```
 
-    When the app starts with a working Oracle connection, its log shows `Using Oracle AI Database 26ai for vector storage`.
-    `Falling back to ChromaDB` means the Oracle connection or the embedding model is not usable.
+   The app reads the same `.env`, so there is nothing else to configure. To use another database, copy
+   `config_example.yaml` to `config.yaml` and set `ORACLE_DB_USERNAME`, `ORACLE_DB_PASSWORD` and `ORACLE_DB_DSN`.
+   Its user needs the `DB_DEVELOPER_ROLE` role and a default tablespace other than `SYSTEM`, which cannot hold the
+   `JSON` columns of the vector store (`ORA-43853`).
+
+   On its first start the app downloads the embedding model `ALL_MINILM_L12_V2` (about 130 MB) and loads it into the
+   database. If the app cannot reach the database, it stops and prints the reason.
 
 ## 1. Getting Started
 
@@ -210,7 +206,7 @@ Open WebUI will be available at `http://localhost:3000`.
 
 #### Available Reasoning Models
 
-Open WebUI sees 18 reasoning "models" that correspond to different reasoning strategies:
+Open WebUI sees 20 reasoning "models" that correspond to different reasoning strategies:
 
 | Model | Description |
 |-------|-------------|
@@ -232,8 +228,12 @@ Open WebUI sees 18 reasoning "models" that correspond to different reasoning str
 | `least-to-most-rag` | Least-to-Most with RAG context |
 | `recursive` | Recursive - recursive problem decomposition |
 | `recursive-rag` | Recursive with RAG context |
+| `auto` | Auto - answers directly, checks with step-by-step reasoning, votes only if they disagree |
+| `auto-rag` | Auto with RAG context |
 
 **Note:** Models with `-rag` suffix perform unified similarity search across **all collections** (PDF, Web, Repository) before reasoning.
+
+The final answer arrives as the message content and the reasoning trace as `reasoning_content`, which Open WebUI shows as collapsible thinking. Every model runs on the LLM selected in **Settings**.
 
 #### OpenAI-Compatible API
 
@@ -359,19 +359,14 @@ python tests/test_oradb.py --query "artificial intelligence"
 ```
 
 The script will:
-1. Verify Oracle DB credentials in your `config.yaml` file
+1. Verify that a database password is set
 2. Test connection to the Oracle DB
 3. Display the total number of chunks in each collection (PDF, Web, Repository, General Knowledge)
 4. Show content and metadata from the most recently inserted chunk in each collection
 5. Unless running with `--stats-only`, insert test data and run a sample vector search
 
 Requirements:
-- Oracle DB credentials properly configured in `config.yaml`:
-  ```yaml
-  ORACLE_DB_USERNAME: ADMIN
-  ORACLE_DB_PASSWORD: your_password_here
-  ORACLE_DB_DSN: your_connection_string_here
-  ```
+- A running database, as set up in step 4 of the setup
 - The `oracledb` Python package installed
 
 #### Use RAG Agent
@@ -417,7 +412,7 @@ You can deploy the application using Docker. This ensures a consistent environme
    docker run -d \
      --network=host \
      --gpus all \
-     -v "$PWD/config.yaml:/app/config.yaml:ro" \
+     --env-file .env \
      --name agentic-rag \
      agentic-rag
 
@@ -431,6 +426,8 @@ You can deploy the application using Docker. This ensures a consistent environme
    #   --name agentic-rag \
    #   agentic-rag
    ```
+
+   *Note: These commands use the database container from the setup. For a database configured in `config.yaml`, mount the file with `-v "$PWD/config.yaml:/app/config.yaml:ro"`. With port mapping, `localhost` is the app's own container, so set `ORACLE_DB_DSN` to an address it can reach.*
 
    *Note: The `--gpus all` flag requires the NVIDIA Container Toolkit. If you don't have a GPU, the application will run in CPU-only mode (slower), and you can omit this flag. The Dockerfile builds the React frontend in a Node stage and serves it from the FastAPI backend.*
 
@@ -447,19 +444,9 @@ For Kubernetes deployment, we provide a comprehensive set of manifests and scrip
    - `kubectl` configured
    - NVIDIA GPU nodes (recommended for best performance)
 
-2. **Deploy using the helper script**:
+2. **Deploy**, with a password for the database that runs next to the app:
    ```bash
-   cd k8s
-   
-   # Deploy to default namespace
-   ./deploy.sh
-   
-   # Or deploy with a specific Hugging Face token (if needed)
-   ./deploy.sh --hf-token "your-token"
-   ```
-
-3. **Manual Deployment**:
-   ```bash
+   kubectl create secret generic agentic-rag-oracle --from-literal=password='<password>'
    kubectl apply -f k8s/local-deployment/
    ```
 
@@ -600,7 +587,7 @@ The system consists of several key components:
 1. **PDF Processor**: we use `docling` to extract and chunk text from PDF documents
 2. **Web Processor**: we use `trafilatura` to extract and chunk text from websites
 3. **GitHub Repository Processor**: we use `gitingest` to extract and chunk text from repositories
-4. **Vector Store**: Manages document embeddings and similarity search using `Oracle AI Database` (default) or `ChromaDB` (fallback)
+4. **Vector Store**: Manages document embeddings and similarity search using `Oracle AI Database`
 5. **RAG Agent**: Retrieves context from the collection the caller selects and generates the response
    - Uses `gemma3:270m` via Ollama as the fallback local model for `/query` and the CLI; web UI settings default to `qwen3.5:9b` and A2A specialised agents read `SPECIALIZED_AGENT_MODEL` from `config.yaml` (default `qwen3.5:9b`)
 6. **FastAPI Server**: Provides REST API endpoints for document upload and querying
@@ -627,25 +614,18 @@ python -m src.local_rag_agent --query "Your question here" [options]
 | Argument | Description | Default |
 | --- | --- | --- |
 | `--query` | The query to process | *Required* |
-| `--embeddings` | Select embeddings backend (`oracle` or `chromadb`) | `oracle` |
 | `--model` | Model to use for inference | `gemma3:270m` |
 | `--collection` | Collection to query (PDF, Repository, Web, General) | None (searches PDF, Web and Repository) |
 | `--use-cot` | Enable Chain of Thought reasoning | `False` |
-| `--store-path` | Path to ChromaDB store (if using ChromaDB) | `embeddings` |
 | `--skip-analysis` | Skip query analysis step | `False` |
 | `--verbose` | Show full content of sources | `False` |
 | `--quiet` | Disable verbose logging | `False` |
 
 ### Examples
 
-Query using Oracle DB (default):
+Query the knowledge base:
 ```bash
 python -m src.local_rag_agent --query "How does vector search work?"
-```
-
-Force using ChromaDB:
-```bash
-python -m src.local_rag_agent --query "How does vector search work?" --embeddings chromadb
 ```
 
 Query with Chain of Thought reasoning:
@@ -673,7 +653,7 @@ The Web UI is served by the FastAPI backend at `http://localhost:8000`; build `f
 ### Open WebUI Features
 
 Open WebUI provides a modern chat interface with:
-- **18 Reasoning Models**: Each reasoning strategy appears as a selectable "model"
+- **20 Reasoning Models**: Each reasoning strategy appears as a selectable "model"
 - **RAG Integration**: Models ending in `-rag` search all collections automatically
 - **Streaming Responses**: Real-time streaming for better UX
 - **Chat History**: Built-in conversation management
@@ -688,7 +668,7 @@ Open WebUI provides a modern chat interface with:
 - **A2A chain**: runs Planner, Researcher, Reasoner and Synthesizer over A2A using `agent.discover` and `agent.query`, shows each agent ID, and passes the same `task_id`/`user_id` on every call so Oracle AI Agent Memory records one thread per task.
 - **Local CoT**: calls `document.query` with `use_cot: true`; enable **LangGraph checkpoint** to use the `langgraph-oracledb` StateGraph variant.
 - **Standard**: calls `document.query` with `use_cot: false` and returns the answer with retrieved chunks.
-- **Ensemble**: selects one or more reasoning strategies with RAG context; streams execution events and shows the winner, strategy responses and sources.
+- **Ensemble**: selects one or more reasoning strategies with RAG context; shows each strategy as it finishes, then the winner, strategy responses and sources.
 - The **Trace** panel lists each stage with its status, agent ID, outputs, time spent, task and memory thread; **A2A payload** expands the request params and result of every `agent.query` or `document.query` call the stage made.
 - The **Sources** panel lists retrieved chunks in the order they were sent to the Synthesizer, with similarity (`1 / (1 + distance)`) and Oracle vector distance. In A2A chain mode the Synthesizer cites chunks as `[n]`; hovering a citation highlights its chunk, and chunks the answer never cites are marked **Not cited**.
 
@@ -706,7 +686,7 @@ Open WebUI provides a modern chat interface with:
 
 #### 4. Settings
 - **Model**: shows the active model, lists available Ollama models, sets the active model, tests a model and pulls a new one.
-- **Runtime**: reports vector store (Oracle AI Database 26ai or ChromaDB), Ollama availability, Agent Memory, LangGraph checkpoints, reasoning ensemble, event logging and file handler state.
+- **Runtime**: reports vector store, Ollama availability, Agent Memory, LangGraph checkpoints, reasoning ensemble, event logging and file handler state.
 
 #### 5. Performance Expectations
 - **Default Model**: `qwen3.5:9b` in web UI settings; the REST `/query` endpoint and CLI fall back to `gemma3:270m` when no model is supplied; A2A specialised agents read `SPECIALIZED_AGENT_MODEL` from `config.yaml`.
@@ -1214,12 +1194,19 @@ local. Before sharing it, enforce authentication and bind user and task IDs
 to the authenticated principal on the server, or disable Agent Memory with
 `AGENTIC_RAG_AGENT_MEMORY=0`.
 
-Before planning, the planner recalls prior tasks for the same `user_id`:
+Before planning, the app recalls finished tasks for the same `user_id`:
 
 ```python
 from oracleagentmemory.apis.searchscope import SearchScope
-results = memory.search(query, scope=SearchScope(user_id=user_id))
+results = memory.search(
+    query, scope=SearchScope(user_id=user_id), record_types=["fact"]
+)
 ```
+
+Only a question and its final answer are recalled. Plans and reasoning stay in
+the thread, because they are guesses. The Planner, Reasoner and Synthesizer all
+receive the recalled tasks, with what the user said kept apart from what was
+suggested to them.
 
 This augments the raw-SQL `OraDBEventLogger` (which stays as the audit
 trail) with semantic recall. Enabled by default when `oracleagentmemory`

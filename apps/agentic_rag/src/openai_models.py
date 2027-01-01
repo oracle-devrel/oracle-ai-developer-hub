@@ -58,6 +58,8 @@ class ChatMessage(BaseModel):
     tool_calls: Optional[List[Dict[str, Any]]] = None
     # Additional fields for attachments/images
     images: Optional[List[str]] = None  # Base64 or URLs
+    # Reasoning trace that led to ``content`` (assistant replies)
+    reasoning_content: Optional[str] = None
 
 
 class ChatCompletionRequest(BaseModel):
@@ -171,7 +173,7 @@ class ErrorResponse(BaseModel):
     error: ErrorDetail
 
 
-# Model registry with all 18 reasoning models
+# Model registry with all 20 reasoning models
 REASONING_MODELS: Dict[str, Dict[str, Any]] = {
     "standard": {
         "strategy": "standard",
@@ -280,6 +282,18 @@ REASONING_MODELS: Dict[str, Dict[str, Any]] = {
         "rag": True,
         "name": "Recursive + RAG",
         "description": "Recursive reasoning with RAG context"
+    },
+    "auto": {
+        "strategy": "auto",
+        "rag": False,
+        "name": "Auto",
+        "description": "Answers directly, checks with step-by-step reasoning, votes only if they disagree"
+    },
+    "auto-rag": {
+        "strategy": "auto",
+        "rag": True,
+        "name": "Auto + RAG",
+        "description": "Auto with RAG context"
     },
 }
 

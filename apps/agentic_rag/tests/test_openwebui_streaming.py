@@ -10,28 +10,28 @@ Run with: pytest tests/test_openwebui_streaming.py -v
 """
 
 import json
+import os
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 import requests
 
 # Backend configuration
-BACKEND_URL = "http://localhost:8000"
+BACKEND_URL = os.environ.get("AGENTIC_RAG_BACKEND_URL", "http://localhost:8000").rstrip("/")
 TIMEOUT = 60  # seconds
 
 
 def _backend_reachable() -> bool:
-    """Check if the backend server is reachable."""
+    """Check that this backend, and not another app on the same port, is reachable."""
     try:
-        requests.get(f"{BACKEND_URL}/v1/health", timeout=2)
-        return True
+        return requests.get(f"{BACKEND_URL}/v1/health", timeout=2).ok
     except Exception:
         return False
 
 
 pytestmark = [
     pytest.mark.integration,
-    pytest.mark.skipif(not _backend_reachable(), reason="Backend not running at localhost:8000"),
+    pytest.mark.skipif(not _backend_reachable(), reason=f"Backend not running at {BACKEND_URL}"),
 ]
 
 
@@ -43,8 +43,7 @@ class TestBackendHealth:
         response = requests.get(f"{BACKEND_URL}/v1/health", timeout=10)
         assert response.status_code == 200
         data = response.json()
-        assert data["status"] == "ok"
-        assert data["models_available"] > 0, "No models available"
+        assert data["status"] == "healthy"
         assert data["vector_store_available"] is True, "Vector store not available"
 
     def test_models_endpoint(self):

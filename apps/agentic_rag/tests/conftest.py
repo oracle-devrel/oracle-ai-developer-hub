@@ -1,7 +1,7 @@
 """Shared pytest fixtures for agentic_rag tests.
 
 Provides fixtures for integration tests that need real services:
-- Oracle DB (via docker-compose.test.yml or ORACLE_DB_* env vars)
+- Oracle DB (via docker-compose.yml or ORACLE_DB_* env vars)
 - Ollama (local install or OLLAMA_HOST env var)
 - Backend FastAPI server (subprocess, serving the built web UI)
 - Playwright browser (sync API)
@@ -11,7 +11,7 @@ when their required service isn't reachable. Running `pytest` by default
 runs the smoke suite; `pytest -m integration` runs the full stack.
 
 Environment variables recognized:
-    ORACLE_DB_USERNAME (default: SYSTEM)
+    ORACLE_DB_USERNAME (default: agentic_rag)
     ORACLE_DB_PASSWORD (default: OraclePW1_)
     ORACLE_DB_DSN (default: localhost:1521/FREEPDB1)
     OLLAMA_HOST (default: http://127.0.0.1:11434)
@@ -54,12 +54,12 @@ if str(_SRC) not in sys.path:
 def _oracle_config_from_env() -> dict[str, str]:
     """Build an Oracle DB config dict from environment variables.
 
-    Defaults match the docker-compose.test.yml setup so a developer who
-    runs `docker compose -f docker-compose.test.yml up` and then `pytest`
+    Defaults match the docker-compose.yml setup so a developer who
+    runs `ORACLE_DB_PASSWORD=OraclePW1_ docker compose up -d --wait` and then `pytest`
     gets a working integration suite with zero extra config.
     """
     return {
-        "ORACLE_DB_USERNAME": os.environ.get("ORACLE_DB_USERNAME", "SYSTEM"),
+        "ORACLE_DB_USERNAME": os.environ.get("ORACLE_DB_USERNAME", "agentic_rag"),
         "ORACLE_DB_PASSWORD": os.environ.get("ORACLE_DB_PASSWORD", "OraclePW1_"),
         "ORACLE_DB_DSN": os.environ.get("ORACLE_DB_DSN", "localhost:1521/FREEPDB1"),
     }
@@ -169,7 +169,7 @@ def oracle_vector_store(oracle_available, oracle_config):
     if not oracle_available:
         pytest.skip(
             f"Oracle DB not reachable at {oracle_config['ORACLE_DB_DSN']}. "
-            "Start it with `docker compose -f docker-compose.test.yml up -d` "
+            "Start it with `ORACLE_DB_PASSWORD=OraclePW1_ docker compose up -d --wait` "
             "or set ORACLE_DB_DSN/USERNAME/PASSWORD."
         )
     try:
@@ -283,7 +283,7 @@ def backend_server(oracle_available, ollama_available):
         pytest.skip("Ollama required for backend")
 
     port = _free_port()
-    env = {**os.environ, **_oracle_config_from_env()}
+    env = {**os.environ, **_oracle_config_from_env(), "DEFAULT_MODEL": OLLAMA_TEST_MODEL}
     proc = subprocess.Popen(
         [sys.executable, "run_app.py", "--api-only", "--api-port", str(port)],
         cwd=str(_APP_ROOT),

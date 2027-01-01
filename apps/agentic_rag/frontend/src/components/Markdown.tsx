@@ -1,7 +1,11 @@
 import { useMemo } from "react";
 import ReactMarkdown from "react-markdown";
+import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import "katex/dist/katex.min.css";
 import { citationFromHref, linkCitations } from "../citations";
+import { escapeCurrency } from "../text";
 
 export function Markdown({
   children,
@@ -15,11 +19,15 @@ export function Markdown({
   activeCitation?: number | null;
   onCitation?: (index: number | null) => void;
 }) {
-  const source = useMemo(() => linkCitations(children, citations), [children, citations]);
+  const source = useMemo(
+    () => linkCitations(escapeCurrency(children), citations),
+    [children, citations]
+  );
   return (
     <div className="markdown">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, remarkMath]}
+        rehypePlugins={[rehypeKatex]}
         components={{
           a: ({ node: _node, href, ...props }) => {
             const index = citationFromHref(href);

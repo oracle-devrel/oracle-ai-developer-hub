@@ -1,10 +1,11 @@
 from typing import List, Dict, Any, Optional
 import json
+import threading
 import oracledb
-import yaml
-from pathlib import Path
 from datetime import datetime
 import uuid
+
+from .db_utils import NO_PASSWORD, load_config
 
 
 class OraDBEventLogger:
@@ -12,8 +13,8 @@ class OraDBEventLogger:
     
     def __init__(self):
         """Initialize Oracle DB Event Logger"""
-        # Load Oracle DB credentials from config.yaml
-        credentials = self._load_config()
+        # Load Oracle DB credentials
+        credentials = load_config()
         
         username = credentials.get("ORACLE_DB_USERNAME", "ADMIN")
         password = credentials.get("ORACLE_DB_PASSWORD", "")
@@ -22,7 +23,7 @@ class OraDBEventLogger:
         wallet_password = credentials.get("ORACLE_DB_WALLET_PASSWORD")
         
         if not password or not dsn:
-            raise ValueError("Oracle DB credentials not found in config.yaml. Please set ORACLE_DB_USERNAME, ORACLE_DB_PASSWORD, and ORACLE_DB_DSN.")
+            raise ValueError(NO_PASSWORD)
 
         # Connect to the database
         try:
@@ -39,26 +40,18 @@ class OraDBEventLogger:
             raise
 
         self.connection = conn
-        self.cursor = conn.cursor()
+        self._local = threading.local()
         
         # Create tables for event logging
         self._create_tables()
     
-    def _load_config(self) -> Dict[str, str]:
-        """Load configuration from config.yaml"""
-        try:
-            config_path = Path("config.yaml")
-            if not config_path.exists():
-                print("[EventLogger] Warning: config.yaml not found. Using empty configuration.")
-                return {}
-                
-            with open(config_path, 'r') as f:
-                config = yaml.safe_load(f)
-            return config if config else {}
-        except Exception as e:
-            print(f"[EventLogger] Warning: Error loading config: {str(e)}")
-            return {}
-    
+    @property
+    def cursor(self):
+        """One cursor per thread: threads can share the connection, not a cursor."""
+        if not hasattr(self._local, "cursor"):
+            self._local.cursor = self.connection.cursor()
+        return self._local.cursor
+
     def _create_tables(self):
         """Create tables for storing events"""
         
@@ -583,8 +576,6 @@ class OraDBEventLogger:
     
     def close(self):
         """Close database connection"""
-        if self.cursor:
-            self.cursor.close()
         if self.connection:
             self.connection.close()
         print("[EventLogger] Database connection closed")

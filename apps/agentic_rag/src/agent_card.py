@@ -251,7 +251,7 @@ def get_agent_card() -> dict:
         endpoints=endpoint,
         metadata={
             "model_support": ["ollama"],
-            "vector_stores": ["oracle_db", "chromadb"],
+            "vector_stores": ["oracle_db"],
             "document_types": ["pdf", "web", "repository"],
             "reasoning_modes": ["standard", "chain_of_thought"],
             "max_context_length": 4096,

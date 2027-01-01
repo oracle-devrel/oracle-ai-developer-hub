@@ -1,11 +1,13 @@
 # Oracle DB Configuration
-ORACLE_DB_USERNAME: ADMIN
-ORACLE_DB_PASSWORD: your_password_here
-ORACLE_DB_DSN: >-
-  (description= (retry_count=20)(retry_delay=3)
-  (address=(protocol=tcps)(port=1522)(host=your-oracle-db-host.com))
-  (connect_data=(service_name=your-service-name))
-  (security=(ssl_server_dn_match=yes)))
+# The local container of docker-compose.yml needs nothing here, only ORACLE_DB_PASSWORD in .env.
+# For another database, for example Autonomous AI Database, uncomment and fill in:
+# ORACLE_DB_USERNAME: ADMIN
+# ORACLE_DB_PASSWORD: your_password_here
+# ORACLE_DB_DSN: >-
+#   (description= (retry_count=20)(retry_delay=3)
+#   (address=(protocol=tcps)(port=1522)(host=your-oracle-db-host.com))
+#   (connect_data=(service_name=your-service-name))
+#   (security=(ssl_server_dn_match=yes)))
 
 # A2A Specialized Agent Endpoints
 # Documented form; the A2A handler reads this block first, then the legacy flat

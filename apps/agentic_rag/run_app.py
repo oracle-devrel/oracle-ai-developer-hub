@@ -75,14 +75,17 @@ def start_openwebui(backend_url: str = "http://localhost:8000", port: int = 3000
         pass
 
 
-def wait_for_backend(url: str, timeout: int = 30) -> bool:
-    """Wait for backend to be ready."""
+def wait_for_backend(url: str, process: multiprocessing.Process, timeout: int = 30) -> bool:
+    """Wait for backend to be ready. Stop waiting if its process ends."""
     import requests
 
     print(f"\n⏳ Waiting for backend at {url}...")
     start_time = time.time()
 
     while time.time() - start_time < timeout:
+        if not process.is_alive():
+            print("\n❌ Backend stopped during startup; its error is above")
+            return False
         try:
             response = requests.get(f"{url}/v1/health", timeout=2)
             if response.status_code == 200:
@@ -179,7 +182,7 @@ Ports:
     backend_url = f"http://localhost:{args.api_port}"
     time.sleep(2)  # Give it a moment to start
 
-    if not wait_for_backend(backend_url, timeout=60):
+    if not wait_for_backend(backend_url, backend_process, timeout=180):
         print("❌ Backend failed to start. Exiting...")
         for p in processes:
             p.terminate()

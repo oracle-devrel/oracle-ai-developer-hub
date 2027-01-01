@@ -202,6 +202,7 @@ async def test_model(request: UpdateModelRequest):
         response = ollama.chat(
             model=request.model_name,
             messages=[{"role": "user", "content": "Say hello in one word."}],
+            think=False,
         )
         return {
             "success": True,

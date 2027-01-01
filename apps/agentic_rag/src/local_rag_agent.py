@@ -1,18 +1,13 @@
 from typing import List, Dict, Any
-from .store import VectorStore
-from .agents.agent_factory import create_agents, normalize_findings
+from .OraDBVectorStore import OraDBVectorStore
+from .agents.agent_factory import create_agents, memory_context, normalize_findings
+from .agents.plan import plan_steps
 import argparse
 import copy
 import logging
 import threading
 import time
 import json
-try:
-    from .OraDBVectorStore import OraDBVectorStore
-    ORACLE_DB_AVAILABLE = True
-except ImportError:
-    ORACLE_DB_AVAILABLE = False
-    print("Oracle DB support not available. Install with: pip install oracledb sentence-transformers")
 
 # Configure logging
 logging.basicConfig(
@@ -104,6 +99,7 @@ class OllamaModelHandler:
             response = ollama.generate(
                 model=self.model_name,
                 prompt=prompt,
+                think=False,  # the agents do the reasoning; keep the tokens for the answer
                 options={
                     "num_predict": max_new_tokens,
                     "temperature": temperature,
@@ -124,9 +120,12 @@ class OllamaModelHandler:
             raise Exception(f"Failed to generate text with Ollama: {str(e)}")
 
 class LocalRAGAgent:
-    def __init__(self, vector_store: VectorStore = None, model_name: str = None,
+    # Chunks retrieved per question; query() overrides it per request
+    max_results = 3
+
+    def __init__(self, vector_store: OraDBVectorStore = None, model_name: str = None,
                  use_cot: bool = False, collection: str = None, skip_analysis: bool = False,
-                 quantization: str = None, use_oracle_db: bool = True, max_response_length: int = 2048,
+                 quantization: str = None, max_response_length: int = 2048,
                  use_langgraph: bool = None, agent_memory=None, memory_user_id: str = None,
                  checkpointer=None, graph_store=None):
         """Initialize local RAG agent with vector store and local LLM
@@ -138,7 +137,6 @@ class LocalRAGAgent:
             collection: Collection to search in (PDF, Repository, or General Knowledge)
             skip_analysis: Whether to skip query analysis (kept for backward compatibility)
             quantization: Quantization method to use (None, '4bit', '8bit')
-            use_oracle_db: Whether to use Oracle DB for vector storage (if False, uses ChromaDB)
             max_response_length: Maximum number of tokens to generate in responses (default: 2048)
             use_langgraph: Run CoT as a LangGraph StateGraph checkpointed in
                 Oracle (OracleSaver). None = AGENTIC_RAG_LANGGRAPH env flag.
@@ -156,34 +154,7 @@ class LocalRAGAgent:
             print(f"Using default model: {model_name}")
         
         # Initialize vector store if not provided
-        self.use_oracle_db = use_oracle_db and ORACLE_DB_AVAILABLE
-        
-        if vector_store is None:
-            if self.use_oracle_db:
-                try:
-                    self.vector_store = OraDBVectorStore()
-                    print("Using Oracle DB for vector storage")
-                except ValueError as ve:
-                    if "credentials not found" in str(ve):
-                        print(f"Oracle DB credentials not found in config.yaml: {str(ve)}")
-                        print("Falling back to ChromaDB")
-                    else:
-                        print(f"Oracle DB initialization error: {str(ve)}")
-                        print("Falling back to ChromaDB")
-                    self.vector_store = VectorStore(persist_directory="embeddings")
-                    self.use_oracle_db = False
-                except Exception as e:
-                    print(f"Error initializing Oracle DB: {str(e)}")
-                    print("Falling back to ChromaDB")
-                    self.vector_store = VectorStore(persist_directory="embeddings")
-                    self.use_oracle_db = False
-            else:
-                self.vector_store = VectorStore(persist_directory="embeddings")
-                print("Using ChromaDB for vector storage")
-        else:
-            self.vector_store = vector_store
-            # Determine type of vector store
-            self.use_oracle_db = hasattr(vector_store, 'connection') and hasattr(vector_store, 'cursor')
+        self.vector_store = vector_store if vector_store is not None else OraDBVectorStore()
         
         self.use_cot = use_cot
         self.collection = collection
@@ -344,6 +315,7 @@ class LocalRAGAgent:
         if collection:
             request_agent.collection = collection_map.get(collection, collection)
         request_agent.use_cot = use_cot
+        request_agent.max_results = max_results
         if use_langgraph is not None:
             request_agent.use_langgraph = use_langgraph
 
@@ -392,22 +364,21 @@ class LocalRAGAgent:
         available collections and returns the top results by score.
         """
         collection = self.collection
-        db_type = "Oracle DB" if self.use_oracle_db else "ChromaDB"
 
         if collection == "PDF Collection":
-            print(f"\U0001f504 Using {db_type} for retrieving PDF Collection context")
+            print("\U0001f504 Using Oracle DB for retrieving PDF Collection context")
             return self.vector_store.query_pdf_collection(query, n_results=n_results)
         elif collection == "Repository Collection":
-            print(f"\U0001f504 Using {db_type} for retrieving Repository Collection context")
+            print("\U0001f504 Using Oracle DB for retrieving Repository Collection context")
             return self.vector_store.query_repo_collection(query, n_results=n_results)
         elif collection == "Web Knowledge Base":
-            print(f"\U0001f504 Using {db_type} for retrieving Web Knowledge Base context")
+            print("\U0001f504 Using Oracle DB for retrieving Web Knowledge Base context")
             return self.vector_store.query_web_collection(query, n_results=n_results)
         elif collection == "General Knowledge":
             return []
         elif collection is None:
             # No collection specified -- search all available collections
-            print(f"\U0001f504 Using {db_type} to search all collections")
+            print("\U0001f504 Using Oracle DB to search all collections")
             all_results: List[Dict[str, Any]] = []
             for method_name in ('query_pdf_collection', 'query_web_collection', 'query_repo_collection'):
                 method = getattr(self.vector_store, method_name, None)
@@ -434,7 +405,7 @@ class LocalRAGAgent:
         failure falls back to the classic imperative flow below.
         """
         try:
-            context = self._retrieve_context_for_collection(query)
+            context = self._retrieve_context_for_collection(query, self.max_results)
             logger.info(f"Retrieved {len(context)} chunks from {self.collection}")
 
             # Create agents if not already created
@@ -467,15 +438,13 @@ class LocalRAGAgent:
                 except Exception as e:
                     logger.warning(f"LangGraph CoT failed ({e}); falling back to classic CoT")
 
-            planner_context = list(context) + [
-                {"content": f"Recalled from a prior task: {m}",
-                 "metadata": {"source": "oracle-agent-memory"}}
-                for m in recalled
-            ]
+            memories = memory_context(recalled)
+            planner_context = list(context) + memories
 
             # Get planning step
             try:
                 planning_result = self.agents["planner"].plan(query, planner_context)
+                steps = plan_steps(planning_result)
                 logger.info("Planning step completed")
             except Exception as e:
                 logger.error(f"Error in planning step: {str(e)}")
@@ -485,9 +454,7 @@ class LocalRAGAgent:
             # Get research step
             research_results = []
             if self.agents.get("researcher") is not None and context:
-                for step in planning_result.split("\n"):
-                    if not step.strip():
-                        continue
+                for step in steps:
                     try:
                         step_research = self.agents["researcher"].research(query, step)
                         findings = normalize_findings(step_research)
@@ -504,7 +471,7 @@ class LocalRAGAgent:
                         research_results.append({"step": step, "findings": []})
             else:
                 # If no researcher or no context, use the steps directly
-                research_results = [{"step": step, "findings": []} for step in planning_result.split("\n") if step.strip()]
+                research_results = [{"step": step, "findings": []} for step in steps]
                 logger.info("No research performed (no researcher agent or no context available)")
             
             # Get reasoning step
@@ -518,7 +485,8 @@ class LocalRAGAgent:
                     step_reasoning = self.agents["reasoner"].reason(
                         query,
                         result["step"],
-                        result["findings"] if result["findings"] else [{"content": "Using general knowledge", "metadata": {"source": "General Knowledge"}}]
+                        result["findings"] + memories
+                        or [{"content": "Using general knowledge", "metadata": {"source": "General Knowledge"}}]
                     )
                     reasoning_steps.append(step_reasoning)
                     logger.info(f"Reasoning for step: {result['step']}\n{step_reasoning}")
@@ -532,7 +500,9 @@ class LocalRAGAgent:
                 return self._generate_general_response(query)
             
             try:
-                synthesis_result = self.agents["synthesizer"].synthesize(query, reasoning_steps)
+                synthesis_result = self.agents["synthesizer"].synthesize(
+                    query, [item["content"] for item in memories] + reasoning_steps
+                )
                 logger.info("Synthesis step completed")
             except Exception as e:
                 logger.error(f"Error in synthesis step: {str(e)}")
@@ -546,6 +516,7 @@ class LocalRAGAgent:
                     "reasoning_steps": reasoning_steps,
                     "context": context,
                     "plan": planning_result,
+                    "steps": steps,
                     "recalled_memories": recalled,
                     "orchestration": "classic",
                 }
@@ -556,6 +527,7 @@ class LocalRAGAgent:
                 "reasoning_steps": reasoning_steps,
                 "context": context,
                 "plan": planning_result,
+                "steps": steps,
                 "recalled_memories": recalled,
                 "orchestration": "classic",
             }
@@ -567,7 +539,7 @@ class LocalRAGAgent:
     def _process_query_standard(self, query: str) -> Dict[str, Any]:
         """Process query using standard RAG approach"""
         try:
-            context = self._retrieve_context_for_collection(query)
+            context = self._retrieve_context_for_collection(query, self.max_results)
             logger.info(f"Retrieved {len(context)} chunks from {self.collection}")
 
             # Generate response using context
@@ -626,7 +598,7 @@ Answer:"""
         if context:
             # Group sources by document
             for item in context:
-                # Handle metadata which could be a string (from Oracle DB) or a dict (from ChromaDB)
+                # Handle metadata which could be a string or a dict
                 metadata = item['metadata']
                 if isinstance(metadata, str):
                     try:
@@ -676,11 +648,9 @@ Answer:"""
 def main():
     parser = argparse.ArgumentParser(description="Query documents using local LLM")
     parser.add_argument("--query", required=True, help="Query to search for")
-    parser.add_argument("--embeddings", default="oracle", choices=["oracle", "chromadb"], help="Embeddings backend to use")
     parser.add_argument("--model", default="gemma3:270m", help="Model to use (default: gemma3:270m)")
     parser.add_argument("--collection", help="Collection to search (PDF, Repository, General Knowledge)")
     parser.add_argument("--use-cot", action="store_true", help="Use Chain of Thought reasoning")
-    parser.add_argument("--store-path", default="embeddings", help="Path to ChromaDB store")
     parser.add_argument("--skip-analysis", action="store_true", help="Skip query analysis (not recommended)")
     parser.add_argument("--verbose", action="store_true", help="Show full content of sources")
     parser.add_argument("--quiet", action="store_true", help="Disable verbose logging")
@@ -699,38 +669,15 @@ def main():
     print(f"Using model: {args.model}")
     
     try:
-        # Determine which vector store to use based on args.embeddings
-        if args.embeddings == "oracle" and ORACLE_DB_AVAILABLE:
-            try:
-                logger.info("Initializing Oracle DB vector store")
-                store = OraDBVectorStore()
-                print("✓ Using Oracle DB for vector storage")
-            except Exception as e:
-                logger.warning(f"Failed to initialize Oracle DB: {str(e)}")
-                logger.info(f"Falling back to ChromaDB from: {args.store_path}")
-                store = VectorStore(persist_directory=args.store_path)
-                print("⚠ Oracle DB initialization failed, using ChromaDB instead")
-        else:
-            if args.embeddings == "oracle" and not ORACLE_DB_AVAILABLE:
-                logger.warning("Oracle DB support not available")
-                print("⚠ Oracle DB support not available (missing dependencies)")
-                
-            logger.info(f"Initializing ChromaDB vector store from: {args.store_path}")
-            store = VectorStore(persist_directory=args.store_path)
-            print("✓ Using ChromaDB for vector storage")
-        
+        store = OraDBVectorStore()
         logger.info("Initializing local RAG agent...")
-        # Set use_oracle_db based on the actual store type
-        use_oracle_db = args.embeddings == "oracle" and isinstance(store, OraDBVectorStore)
-        
         print(f"Creating LocalRAGAgent with model: {args.model}")
         agent = LocalRAGAgent(
             store, 
             model_name=args.model, 
             use_cot=args.use_cot, 
             collection=args.collection,
-            skip_analysis=args.skip_analysis,
-            use_oracle_db=use_oracle_db
+            skip_analysis=args.skip_analysis
         )
         
         print(f"\nProcessing query: {args.query}")

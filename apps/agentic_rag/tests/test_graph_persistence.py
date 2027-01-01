@@ -226,20 +226,20 @@ def test_create_oracle_pool_passes_bounds_and_wallet(monkeypatch):
 
 
 # --------------------------------------------------------------------------
-# LocalRAGAgent integration with lightweight stubs (no Chroma/Ollama)
+# LocalRAGAgent integration with lightweight stubs (no Oracle/Ollama)
 # --------------------------------------------------------------------------
 @contextlib.contextmanager
 def _isolated_local_rag():
     saved = {k: v for k, v in sys.modules.items() if k == "src" or k.startswith("src.")}
     stubs = {
-        "src.store": _module("src.store", VectorStore=object),
+        "src.OraDBVectorStore": _module("src.OraDBVectorStore", OraDBVectorStore=object),
         "src.agents": _module("src.agents", __path__=[]),
         "src.agents.agent_factory": _module(
             "src.agents.agent_factory",
             create_agents=lambda *a, **k: {},
             normalize_findings=lambda findings: findings,
+            memory_context=lambda memories: [],
         ),
-        "src.OraDBVectorStore": None,
     }
     for name, module in stubs.items():
         sys.modules[name] = module

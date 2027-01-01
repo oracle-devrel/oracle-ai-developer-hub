@@ -624,6 +624,8 @@ picooraclaw oracle-inspect [table] [options]
 
 ## How Oracle Storage Works
 
+[Run the Python bridge walkthrough](../../notebooks/picooraclaw_walkthrough.ipynb) to let a Python agent and the Go assistant share one memory table, with vector and Oracle Text search. Python is optional for the Go assistant.
+
 <p align="center">
   <img src="assets/arch.jpg" alt="PicoOraClaw Architecture" width="680">
 </p>

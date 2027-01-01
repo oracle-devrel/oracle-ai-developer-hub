@@ -5,7 +5,7 @@ Covers: researcher findings reaching the Reasoner (classic CoT), the
 ``collection`` parameter of A2A ``agent.query`` and the LangGraph
 ``checkpoint_backend`` report.
 
-No Oracle DB, Ollama, ChromaDB or network: LLMs, vector stores and agents
+No Oracle DB, Ollama or network: LLMs, vector stores and agents
 are fakes, and heavy app modules are stubbed (see ``_isolated_src``).
 """
 import asyncio
@@ -24,7 +24,9 @@ if str(_APP_ROOT) not in sys.path:
     sys.path.insert(0, str(_APP_ROOT))
 
 # Same agent_reasoning stub as test_agent_memory_langgraph / test_smoke_reasoning.
-if "agent_reasoning" not in sys.modules:
+try:
+    import agent_reasoning  # noqa: F401
+except ImportError:
     _ar = types.ModuleType("agent_reasoning")
     _ar.ReasoningEnsemble = MagicMock()
     _ar_agents = types.ModuleType("agent_reasoning.agents")
@@ -140,9 +142,7 @@ def _fake_agents():
 def test_classic_cot_passes_research_findings_to_reasoner():
     pytest.importorskip("langchain_core")
     stubs = {
-        "src.store": _module("src.store", VectorStore=object),
-        # Make the optional Oracle store import fail like a missing dependency.
-        "src.OraDBVectorStore": None,
+        "src.OraDBVectorStore": _module("src.OraDBVectorStore", OraDBVectorStore=object),
     }
     with _isolated_src(stubs):
         from src.agents.agent_factory import create_agents
@@ -204,10 +204,10 @@ def test_post_query_returns_orchestration_fields(monkeypatch):
     stubs = {
         "dotenv": _module("dotenv", load_dotenv=lambda *a, **k: None),
         "src.pdf_processor": _module("src.pdf_processor", PDFProcessor=lambda: None),
-        "src.store": _module("src.store", VectorStore=lambda *a, **k: FakeStore()),
+        "src.OraDBVectorStore": _module("src.OraDBVectorStore",
+                                        OraDBVectorStore=lambda *a, **k: FakeStore()),
         "src.local_rag_agent": _module("src.local_rag_agent",
                                        LocalRAGAgent=FakeLocalRAGAgent),
-        "src.OraDBVectorStore": None,
         "src.OraDBEventLogger": None,
         "src.file_handler": None,
         "src.file_routes": None,
@@ -357,7 +357,7 @@ def test_langgraph_reports_memory_checkpoint_backend_without_oracle():
     assert result["orchestration"] == "langgraph"
     assert result["checkpoint_backend"] == "memory"
     # Findings reach the reasoner here too (shared normaliser).
-    assert result["reasoning_steps"] == ["c: finding 1. a", "c: finding 2. b"]
+    assert result["reasoning_steps"] == ["c: finding a", "c: finding b"]
 
 
 def test_langgraph_non_oracle_saver_is_reported_as_memory():

@@ -23,8 +23,11 @@ import pytest
 # the full reasoning stack. The smoke test only exercises _retrieve_context,
 # which never touches ReasoningEnsemble.
 def _install_agent_reasoning_stub():
-    if "agent_reasoning" in sys.modules:
+    try:
+        import agent_reasoning  # noqa: F401
         return
+    except ImportError:
+        pass
     ar = types.ModuleType("agent_reasoning")
     ar.ReasoningEnsemble = MagicMock()
     ar_agents = types.ModuleType("agent_reasoning.agents")

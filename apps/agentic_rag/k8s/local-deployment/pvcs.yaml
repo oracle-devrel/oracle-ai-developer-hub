@@ -1,19 +1,7 @@
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: agentic-rag-data-pvc
-
-spec:
-  accessModes:
-    - ReadWriteOnce
-  resources:
-    requests:
-      storage: 50Gi
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: agentic-rag-chroma-pvc
+  name: agentic-rag-oracle-pvc
 
 spec:
   accessModes:

@@ -49,6 +49,8 @@ stdio uses local OS trust. See [SECURITY.md](SECURITY.md) for the security bound
 </tr>
 </table>
 
+[Your AI Agent Wants Your Data, Part 3](../../notebooks/your_ai_agent_wants_your_data_part3.ipynb): give the agent a memory of each user while every login it holds stays unable to change the sales data.
+
 ## Why OraViz?
 
 - **Charts, not query dumps** -- `create_chart` renders bar, line, area, scatter, pie, histogram, and vector (PCA) charts with an Oracle-red palette and returns the PNG as MCP image content.

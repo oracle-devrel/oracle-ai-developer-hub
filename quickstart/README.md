@@ -19,10 +19,10 @@ Each example script is self-contained: you can read, copy or run it on its own a
 - Docker.
 - Python 3.11 or newer. `oracleagentmemory` declares 3.11 as its minimum. Everything here was run
   on Python 3.12.3.
-- Internet access for three downloads: the database image from `container-registry.oracle.com`, the
+- Internet access for three downloads: the database image from Docker Hub, the
   Python packages from PyPI, and the embedding model from Oracle (about 117 MB). The image needs no
   registry login.
-- About 3.4 GB of disk: 2.7 GB for the unpacked image (0.9 GB to download), 0.55 GB for the virtual
+- About 3.6 GB of disk: 2.9 GB for the unpacked image (1.2 GB to download), 0.55 GB for the virtual
   environment and 0.12 GB for the model download.
 
 This was tested on Linux (x86-64) only. The image is also published for arm64, but that was not
@@ -115,8 +115,8 @@ environment. Every script can be run again.
 
 ```bash
 export ORACLE_PWD=Quickstart2026
-docker run -d --name oracle-free -p 127.0.0.1:1521:1521 -e ORACLE_PWD=$ORACLE_PWD \
-  container-registry.oracle.com/database/free:latest-lite
+docker run -d --name oracle-free -p 127.0.0.1:1521:1521 -e ORACLE_PASSWORD=$ORACLE_PWD \
+  gvenzl/oracle-free:23.26.4
 ```
 
 `ORACLE_PWD` is the password of the database user `SYSTEM`. `setup_database.py` creates the user
@@ -126,9 +126,9 @@ throwaway database: do not reuse a real password. The port is published on `loca
 Use letters and digits in the password. Characters such as `@`, `/` and `$` break shell quoting and
 connection strings, and `setup_database.py` rejects a double quote.
 
-The tag `latest-lite` is the smaller image of Oracle AI Database 26ai Free, release 23.26.4 when
-this was written. The database is ready about 30 seconds after `docker run`. Look for `(healthy)`
-in `docker ps`, or for this line in the log:
+The image is Gerald Venzl's [oracle-free](https://github.com/gvenzl/oci-oracle-free) container with
+Oracle AI Database 26ai Free, release 23.26.4. The database is ready about 30 seconds after
+`docker run`. Look for this line in the log:
 
 ```bash
 docker logs oracle-free | grep "DATABASE IS READY TO USE"
@@ -161,7 +161,6 @@ python setup_database.py
 
 ```text
 Connected to localhost:1521/FREEPDB1: Oracle Database 23.26.4.0.0
-Created tablespace QS_DATA (/opt/oracle/oradata/FREE/FREEPDB1/qs_data01.dbf) because SYSTEM cannot hold vectors.
 Created user QUICKSTART.
 Downloading the embedding model (about 117 MB) ...
 Loaded model ALL_MINILM_L12_V2 in 3.3s.
@@ -172,12 +171,13 @@ The first run took about 8 seconds. A second run takes under a second and prints
 `Model ALL_MINILM_L12_V2 is already loaded.` The script does four things:
 
 - It logs in as `SYSTEM`, retrying until the database accepts connections.
-- It creates a tablespace `QS_DATA` only if the default tablespace cannot hold `VECTOR` columns. The
-  `latest-lite` image has only `SYSTEM`, which cannot (error `ORA-43853`). The `latest` image has a
-  suitable `USERS` tablespace, so the script creates nothing there.
+- It creates a tablespace `QS_DATA` only if the default tablespace cannot hold `VECTOR` columns. This
+  image has a suitable `USERS` tablespace, so the script creates nothing. Oracle's `latest-lite`
+  image has only `SYSTEM`, which cannot (error `ORA-43853`).
 - It creates `quickstart`, or resets its password to `ORACLE_PWD`, and grants it `create session`,
   `create table`, `create view`, `create sequence`, `create trigger`, `create procedure`,
-  `create property graph` and `create mining model`. Each one is needed by at least one script.
+  `create property graph`, `create mining model` and `create job`. Each one is needed by at least
+  one script.
 - It loads the model `ALL_MINILM_L12_V2` (384 dimensions) from the URL in Oracle's documentation
   into the `quickstart` schema, binding the bytes as a BLOB. It needs no server directory and no
   `docker cp`. The download is cached in the system temp directory.
@@ -361,11 +361,9 @@ For another host or port, set `ORACLE_DSN` for every command, for example
 
 Other images were tried too, with the scripts unchanged:
 
-- `container-registry.oracle.com/database/free:latest` ran setup and all four scripts without
-  changes. It is a 2.1 GB download.
-- `gvenzl/oracle-free:latest` also ran setup and all four scripts without changes, but it ignores
-  `ORACLE_PWD`: the container exits at once and asks for `ORACLE_PASSWORD`. Start it with
-  `-e ORACLE_PASSWORD=$ORACLE_PWD` instead.
+- `container-registry.oracle.com/database/free:latest` (a 2.1 GB download) and its smaller tag
+  `latest-lite` (0.9 GB) ran setup and all four scripts without changes. They take the password as
+  `-e ORACLE_PWD=$ORACLE_PWD`.
 
 Autonomous Database and other remote databases were not tested.
 

@@ -68,3 +68,17 @@ def test_meta_emits_classification_event():
         meta_events = [e for e in events if e.event_type == "meta_classification"]
         assert len(meta_events) >= 1
         assert meta_events[0].data.query_type == "math"
+
+
+def test_meta_delegates_to_the_same_host():
+    """The agent that meta picks must call the same Ollama server as meta itself."""
+    from agent_reasoning.agents.meta import MetaReasoningAgent
+
+    host = "http://ollama.example:9999"
+    agent = MetaReasoningAgent(model="gemma3:1b", base_url=host)
+    with patch("agent_reasoning.client.requests.post") as post:
+        post.return_value.json.return_value = {"response": "CATEGORY: math"}
+        post.return_value.iter_lines.return_value = [b'{"response": "4", "done": true}']
+        list(agent.stream("What is 2+2?"))
+
+    assert [call.args[0] for call in post.call_args_list] == [f"{host}/api/generate"] * 2

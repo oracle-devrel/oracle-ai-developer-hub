@@ -22,9 +22,7 @@ cd oracle-ai-developer-hub/quickstart
 docker compose up --attach quickstart
 ```
 
-Or open the quick start in GitHub Codespaces, where the database runs next to the editor:
-
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/oracle-devrel/oracle-ai-developer-hub?devcontainer_path=.devcontainer%2Fquickstart%2Fdevcontainer.json)
+To work in the browser instead, run it in [GitHub Codespaces from your own fork](./quickstart/README.md#github-codespaces). The codespace uses your personal allowance.
 
 To run the same steps in your own Python environment, you need Docker and Python 3.11 or newer:
 
@@ -235,6 +233,7 @@ Notebooks that build on the **LangChain ecosystem** — LangChain, LangGraph, De
 | [langchain_oracle_semantic_cache_chat_history](./notebooks/langchain_ecosystem/langchain_oracle_semantic_cache_chat_history.ipynb) | Two `langchain-oracledb` primitives: `OracleSemanticCache` (reuse answers for meaning-equivalent prompts) and `OracleChatMessageHistory` (durable chat transcripts).               | langchain-oracledb, OpenAI (embeddings), Anthropic                                                                      | [Open in Colab](https://colab.research.google.com/github/oracle-devrel/oracle-ai-developer-hub/blob/main/notebooks/langchain_ecosystem/langchain_oracle_semantic_cache_chat_history.ipynb) |
 | [research_agent_with_deepagents_oracle](./notebooks/langchain_ecosystem/research_agent_with_deepagents_oracle.ipynb)               | A durable Deep Agents research agent via `langchain_oci.create_deepagents_agent`; Oracle backs the hybrid-search corpus, checkpoints, long-term notes, and the virtual filesystem. | langchain-oci (deepagents), Anthropic, HuggingFace, langgraph-oracledb, Oracle AI Database                              | [Open in Colab](https://colab.research.google.com/github/oracle-devrel/oracle-ai-developer-hub/blob/main/notebooks/langchain_ecosystem/research_agent_with_deepagents_oracle.ipynb)        |
 | [ai_oncall_triage_langchain](./notebooks/langchain_ecosystem/ai_oncall_triage_langchain.ipynb)                                     | A LangGraph supervisor over two specialists that triages incoming issues; vector KB, long-term memory, checkpoints, semantic cache, and chat history share one Oracle AI Database. | langchain, langgraph, langgraph-supervisor, langchain-oracledb, langgraph-oracledb, Anthropic (Claude Opus 4.8), OpenAI | [Open in Colab](https://colab.research.google.com/github/oracle-devrel/oracle-ai-developer-hub/blob/main/notebooks/langchain_ecosystem/ai_oncall_triage_langchain.ipynb)                   |
+| [spraay_x402_payment_agents_oracle](./notebooks/langchain_ecosystem/spraay_x402_payment_agents_oracle.ipynb)                       | Build payment-enabled AI agents with Oracle AI Database and Spraay x402 Gateway — cost-aware agents that pay for premium inference via USDC micropayments.                         | Oracle AI Database, langchain-oracledb, LangChain, Spraay x402                                                          |                                                                                                                                                                                            |
 
 > See the [LangChain Ecosystem README](./notebooks/langchain_ecosystem/README.md) for a recommended reading order, prerequisites, and Open-in-Colab links.
 
@@ -274,10 +273,9 @@ Conference presentations on AI agent architecture, reasoning strategies, and mem
 
 Notebooks and apps contributed by partners in the AI ecosystem, showing how to use Oracle AI Database and OCI alongside other AI frameworks and platforms (`/partners`).
 
-| Name                                                                                           | Description                                                                                                                                                                                                                   | Stack                                                          |
-| ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| [CopilotKit](./partners/copilotkit)                                                            | An agentic travel app on Oracle AI Database — a CopilotKit chat over AG-UI backed by a portable Oracle Agent Spec agent on LangGraph, with Oracle Agent Memory (durable recall + supersession) and human-in-the-loop booking. | CopilotKit, Agent Spec, LangGraph, AG-UI, oracleagentmemory    |
-| [spraay_x402_payment_agents_oracle](./partners/spraay/spraay_x402_payment_agents_oracle.ipynb) | Build payment-enabled AI agents with Oracle AI Database and Spraay x402 Gateway — cost-aware agents that pay for premium inference via USDC micropayments.                                                                    | Oracle AI Database, langchain-oracledb, LangChain, Spraay x402 |
+| Name                                | Description                                                                                                                                                                                                                   | Stack                                                       |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| [CopilotKit](./partners/copilotkit) | An agentic travel app on Oracle AI Database — a CopilotKit chat over AG-UI backed by a portable Oracle Agent Spec agent on LangGraph, with Oracle Agent Memory (durable recall + supersession) and human-in-the-loop booking. | CopilotKit, Agent Spec, LangGraph, AG-UI, oracleagentmemory |
 
 ## Build Paths
 

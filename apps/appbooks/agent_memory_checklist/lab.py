@@ -35,7 +35,7 @@ EMBED_ONNX = Path(os.getenv("EMBED_ONNX_PATH", MODEL_DIR / "all_MiniLM_L12_v2.on
 RERANK_ONNX = Path(
     os.getenv("RERANK_ONNX_PATH", MODEL_DIR / "ms_marco_minilm_l6_pair_reranker.onnx")
 )
-EMBED_ONNX_URL = "https://objectstorage.us-ashburn-1.oraclecloud.com/n/adwc4pm/b/OML-Resources/o/all_MiniLM_L12_v2.onnx"
+EMBED_ONNX_URL = "https://adwc4pm.objectstorage.us-ashburn-1.oci.customer-oci.com/p/iPX9W0MZeRkwJKWdFmdJCemmN-iKAl_bFvNGYLW7YqIrw4kKsukL24J2q93Beb9S/n/adwc4pm/b/OML-ai-models/o/all_MiniLM_L12_v2.onnx"
 AUDIT_POLICY = "appbook_memory_reads"
 
 oracledb.defaults.fetch_lobs = False

@@ -124,7 +124,7 @@ def hybrid_rrf_search_memories(query, k=5, per_list=30, rrf_k=60):
     sql = f"""
         WITH q_emb AS (
             SELECT TO_VECTOR(VECTOR_EMBEDDING({ONNX_EMBED_MODEL} USING :q AS DATA),
-                             384, FLOAT64) AS emb
+                             384, FLOAT32) AS emb
               FROM dual),
         vec AS (
             SELECT m.record_id,

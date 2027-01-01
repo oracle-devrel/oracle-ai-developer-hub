@@ -112,7 +112,7 @@ SQL
   echo "Downloading ONNX embedding model..."
   ONNX_WORK="/tmp/onnx_model"
   mkdir -p "$ONNX_WORK"
-  curl -fsSL "https://adwc4pm.objectstorage.us-ashburn-1.oci.customer-oci.com/p/VBRD9P8ZFWkKvnfhrWxkpPe8K03-JIoM5h_8EJyJcpE80c108fuUjg7R5L5O7mMZ/n/adwc4pm/b/OML-Resources/o/all_MiniLM_L12_v2_augmented.zip" \
+  curl -fsSL "https://adwc4pm.objectstorage.us-ashburn-1.oci.customer-oci.com/p/TtH6hL2y25EypZ0-rrczRZ1aXp7v1ONbRBfCiT-BDBN8WLKQ3lgyW6RxCfIFLdA6/n/adwc4pm/b/OML-ai-models/o/all_MiniLM_L12_v2_augmented.zip" \
     -o "$ONNX_WORK/model.zip"
   cd "$ONNX_WORK" && unzip -o model.zip && cd -
   ONNX_FILE=$(find "$ONNX_WORK" -name "*.onnx" -type f | head -1)

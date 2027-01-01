@@ -69,4 +69,3 @@ Names and packages that older tutorials often get wrong:
 - [Conference decks](https://github.com/oracle-devrel/oracle-ai-developer-hub/tree/main/guides): slide decks on agent architecture and memory engineering
 - [Partner examples: CopilotKit](https://oracle-devrel.github.io/oracle-ai-developer-hub/partners/copilotkit/README.md)
 - [Partner examples: LangChain](https://oracle-devrel.github.io/oracle-ai-developer-hub/partners/langchain/README.md)
-- [Partner examples: Spraay](https://oracle-devrel.github.io/oracle-ai-developer-hub/partners/spraay/README.md)

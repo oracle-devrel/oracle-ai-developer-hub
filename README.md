@@ -26,12 +26,12 @@ To work in the browser instead, run it in [GitHub Codespaces from your own fork]
 
 To run the same steps in your own Python environment, you need Docker and Python 3.11 or newer:
 
-1. Start the database. The first start downloads about 0.9 GB.
+1. Start the database. The first start downloads about 1.2 GB.
 
    ```bash
    export ORACLE_PWD=Quickstart2026
-   docker run -d --name oracle-free -p 127.0.0.1:1521:1521 -e ORACLE_PWD=$ORACLE_PWD \
-     container-registry.oracle.com/database/free:latest-lite
+   docker run -d --name oracle-free -p 127.0.0.1:1521:1521 -e ORACLE_PASSWORD=$ORACLE_PWD \
+     gvenzl/oracle-free:23.26.4
    ```
 
 2. Install the packages, prepare the database, and run the first example.

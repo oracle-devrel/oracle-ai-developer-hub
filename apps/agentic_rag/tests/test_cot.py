@@ -12,7 +12,7 @@ from rich.panel import Panel
 from src.local_rag_agent import LocalRAGAgent
 
 # from rag_agent import RAGAgent  # Removed as we are standardizing on LocalRAGAgent
-from src.store import VectorStore
+from src.OraDBVectorStore import OraDBVectorStore
 
 console = Console()
 
@@ -60,14 +60,7 @@ def main():
 
     _config = load_config()
 
-    # Try Oracle first, then Chroma
-    try:
-        from src.OraDBVectorStore import OraDBVectorStore
-        store = OraDBVectorStore()
-        console.print("[green]Using Oracle DB Vector Store[/green]")
-    except ImportError:
-        store = VectorStore(persist_directory="embeddings")
-        console.print("[yellow]Using ChromaDB Vector Store[/yellow]")
+    store = OraDBVectorStore()
 
     # Initialize agent
     agent = LocalRAGAgent(store, model_name="gemma3:270m")

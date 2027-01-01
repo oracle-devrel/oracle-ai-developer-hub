@@ -1,25 +1,19 @@
 
 import oracledb
-import yaml
 import requests
 import zipfile
 import io
 import sys
 
+try:
+    from src.db_utils import get_db_connection
+except ImportError:
+    from db_utils import get_db_connection
+
 # Configuration
 ZIP_URL = "https://adwc4pm.objectstorage.us-ashburn-1.oci.customer-oci.com/p/TtH6hL2y25EypZ0-rrczRZ1aXp7v1ONbRBfCiT-BDBN8WLKQ3lgyW6RxCfIFLdA6/n/adwc4pm/b/OML-ai-models/o/all_MiniLM_L12_v2_augmented.zip"
-ONNX_FILENAME = "all_MiniLM_L12_v2.onnx"
 MODEL_NAME = "ALL_MINILM_L12_V2"
-DIRECTORY_NAME = "DATA_PUMP_DIR"
 
-def get_db_connection():
-    with open("config.yaml", 'r') as f:
-        config = yaml.safe_load(f)
-    return oracledb.connect(
-        user=config["ORACLE_DB_USERNAME"],
-        password=config["ORACLE_DB_PASSWORD"],
-        dsn=config["ORACLE_DB_DSN"]
-    )
 
 def download_and_extract_model():
     print(f"📥 Downloading model from {ZIP_URL}...")
@@ -35,65 +29,7 @@ def download_and_extract_model():
                 return z.read(name)
     raise ValueError("ONNX file not found in ZIP archive")
 
-def upload_blob_to_db_file(conn, file_content):
-    cursor = conn.cursor()
-    
-    # 1. Create Temp Table
-    print("🛠️ Creating temporary table for upload...")
-    try:
-        cursor.execute("DROP TABLE TEMP_ONNX_UPLOAD PURGE")
-    except oracledb.DatabaseError:
-        pass
-        
-    cursor.execute("CREATE TABLE TEMP_ONNX_UPLOAD (id NUMBER, data BLOB)")
-    
-    # 2. Insert BLOB
-    print(f"Tb Uploading {len(file_content)} bytes to database table...")
-    blob_var = cursor.var(oracledb.DB_TYPE_BLOB)
-    blob_var.setvalue(0, file_content)
-    cursor.execute("INSERT INTO TEMP_ONNX_UPLOAD VALUES (1, :1)", [blob_var])
-    conn.commit()
-    
-    # 3. Write to File using UTL_FILE
-    print(f"💾 Writing blob to {DIRECTORY_NAME}/{ONNX_FILENAME}...")
-    plsql = f"""
-    DECLARE
-        l_blob BLOB;
-        l_file UTL_FILE.FILE_TYPE;
-        l_buffer RAW(32767);
-        l_amount BINARY_INTEGER := 32767;
-        l_pos INTEGER := 1;
-        l_len INTEGER;
-    BEGIN
-        SELECT data INTO l_blob FROM TEMP_ONNX_UPLOAD WHERE id = 1;
-        l_len := DBMS_LOB.GETLENGTH(l_blob);
-        l_file := UTL_FILE.FOPEN('{DIRECTORY_NAME}', '{ONNX_FILENAME}', 'wb', 32767);
-        
-        WHILE l_pos <= l_len LOOP
-            IF l_pos + l_amount - 1 > l_len THEN
-                l_amount := l_len - l_pos + 1;
-            END IF;
-            DBMS_LOB.READ(l_blob, l_amount, l_pos, l_buffer);
-            UTL_FILE.PUT_RAW(l_file, l_buffer, TRUE);
-            l_pos := l_pos + l_amount;
-        END LOOP;
-        
-        UTL_FILE.FCLOSE(l_file);
-    EXCEPTION
-        WHEN OTHERS THEN
-            IF UTL_FILE.IS_OPEN(l_file) THEN
-                UTL_FILE.FCLOSE(l_file);
-            END IF;
-            RAISE;
-    END;
-    """
-    cursor.execute(plsql)
-    
-    # 4. Cleanup Table
-    cursor.execute("DROP TABLE TEMP_ONNX_UPLOAD PURGE")
-    print("✅ File uploaded successfully.")
-
-def load_onnx_model(conn):
+def load_onnx_model(conn, onnx_content):
     cursor = conn.cursor()
     print(f"🤖 Loading ONNX model '{MODEL_NAME}' via DBMS_VECTOR...")
     
@@ -103,21 +39,21 @@ def load_onnx_model(conn):
     except oracledb.DatabaseError as e:
         print(f"   (Info: Drop failed or not needed: {e})")
         
-    # Load Model
+    model_data = conn.createlob(oracledb.DB_TYPE_BLOB)
+    model_data.write(onnx_content)
     cursor.execute(f"""
     BEGIN
         DBMS_VECTOR.LOAD_ONNX_MODEL(
-            directory => '{DIRECTORY_NAME}',
-            file_name => '{ONNX_FILENAME}',
             model_name => '{MODEL_NAME}',
-            metadata  => JSON('{{
+            model_data => :model_data,
+            metadata   => JSON('{{
                 "function": "embedding",
                 "embeddingOutput": "embedding",
                 "input": {{ "input": ["DATA"] }}
             }}')
         );
     END;
-    """)
+    """, model_data=model_data)
     print(f"✅ Model '{MODEL_NAME}' loaded successfully!")
 
 def check_model_exists(conn):
@@ -154,8 +90,7 @@ def ensure_model_loaded(conn=None, force_reload=False):
                 print(f"⚠️ Model '{MODEL_NAME}' not found. Initiating automatic setup...")
 
         onnx_content = download_and_extract_model()
-        upload_blob_to_db_file(conn, onnx_content)
-        load_onnx_model(conn)
+        load_onnx_model(conn, onnx_content)
         return True
     
     except Exception as e:
@@ -180,7 +115,8 @@ def main():
              print("\n❌ Failed to load model.")
         
         conn.close()
-        print("\n🎉 Success! Model is ready for use.")
+        if not success:
+            sys.exit(1)
         
     except Exception as e:
         print(f"\n❌ Error: {e}")

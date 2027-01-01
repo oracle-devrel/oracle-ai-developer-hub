@@ -37,18 +37,26 @@ kind load docker-image agentic-rag:k8s-test-v2 --name agentic-rag-cluster
 
 The Web application manifests are located in `local-deployment/`.
 
-1.  **Apply ConfigMap and PVCs**:
+The pod runs the app and, as a sidecar container, an Oracle AI Database Free (`gvenzl/oracle-free`) that stores the
+documents, checkpoints and agent memory. Sidecars need Kubernetes 1.29 or later.
+
+1.  **Choose the database password**:
+    ```bash
+    kubectl create secret generic agentic-rag-oracle --from-literal=password='<password>'
+    ```
+
+2.  **Apply ConfigMap and PVCs**:
     ```bash
     kubectl apply -f local-deployment/configmap.yaml
     kubectl apply -f local-deployment/pvcs.yaml
     ```
 
-2.  **Deploy the Application**:
+3.  **Deploy the Application**:
     ```bash
     kubectl apply -f local-deployment/deployment.yaml
     ```
 
-3.  **Expose the Service**:
+4.  **Expose the Service**:
     ```bash
     kubectl apply -f local-deployment/service.yaml
     ```

@@ -72,33 +72,21 @@ Here you can find a result of using Chain of Thought (CoT) reasoning:
     ollama pull <model> # see ollama.com/models
     ```
 
-4. Connect an Oracle AI Database. Copy `config_example.yaml` to `config.yaml` and set `ORACLE_DB_USERNAME`,
-   `ORACLE_DB_PASSWORD` and `ORACLE_DB_DSN`. On a local Oracle AI Database Free container, connect as a regular
-   user and not as `SYSTEM`: the `SYSTEM` tablespace cannot hold the `JSON` columns the vector store creates
-   (`ORA-43853`). As `SYSDBA`, connected to the `FREEPDB1` pluggable database:
-
-    ```sql
-    create user raguser identified by "<password>" default tablespace users quota unlimited on users;
-    grant connect, resource, db_developer_role, create mining model to raguser;
-    grant execute on dbms_vector to raguser;
-    grant execute on utl_file to raguser;
-    grant read, write on directory data_pump_dir to raguser;
-    ```
-
-    The `latest-lite` image has no `USERS` tablespace (`ORA-00959`). Create it first:
-
-    ```sql
-    create tablespace users datafile '/opt/oracle/oradata/FREE/FREEPDB1/users01.dbf' size 200M autoextend on;
-    ```
-
-5. Load the in-database embedding model `ALL_MINILM_L12_V2`:
+4. Start the database. The app stores documents, checkpoints and agent memory in Oracle AI Database. Without one of
+   your own, use the free container in `docker-compose.yml` ([gvenzl/oracle-free](https://github.com/gvenzl/oci-oracle-free)):
 
     ```bash
-    python -m src.load_model
+    echo 'ORACLE_DB_PASSWORD=<password>' > .env
+    docker compose up -d --wait
     ```
 
-    When the app starts with a working Oracle connection, its log shows `Using Oracle AI Database 26ai for vector storage`.
-    `Falling back to ChromaDB` means the Oracle connection or the embedding model is not usable.
+   The app reads the same `.env`, so there is nothing else to configure. To use another database, copy
+   `config_example.yaml` to `config.yaml` and set `ORACLE_DB_USERNAME`, `ORACLE_DB_PASSWORD` and `ORACLE_DB_DSN`.
+   Its user needs the `DB_DEVELOPER_ROLE` role and a default tablespace other than `SYSTEM`, which cannot hold the
+   `JSON` columns of the vector store (`ORA-43853`).
+
+   On its first start the app downloads the embedding model `ALL_MINILM_L12_V2` (about 130 MB) and loads it into the
+   database. If the app cannot reach the database, it stops and prints the reason.
 
 ## 1. Getting Started
 
@@ -371,19 +359,14 @@ python tests/test_oradb.py --query "artificial intelligence"
 ```
 
 The script will:
-1. Verify Oracle DB credentials in your `config.yaml` file
+1. Verify that a database password is set
 2. Test connection to the Oracle DB
 3. Display the total number of chunks in each collection (PDF, Web, Repository, General Knowledge)
 4. Show content and metadata from the most recently inserted chunk in each collection
 5. Unless running with `--stats-only`, insert test data and run a sample vector search
 
 Requirements:
-- Oracle DB credentials properly configured in `config.yaml`:
-  ```yaml
-  ORACLE_DB_USERNAME: ADMIN
-  ORACLE_DB_PASSWORD: your_password_here
-  ORACLE_DB_DSN: your_connection_string_here
-  ```
+- A running database, as set up in step 4 of the setup
 - The `oracledb` Python package installed
 
 #### Use RAG Agent
@@ -429,7 +412,7 @@ You can deploy the application using Docker. This ensures a consistent environme
    docker run -d \
      --network=host \
      --gpus all \
-     -v "$PWD/config.yaml:/app/config.yaml:ro" \
+     --env-file .env \
      --name agentic-rag \
      agentic-rag
 
@@ -443,6 +426,8 @@ You can deploy the application using Docker. This ensures a consistent environme
    #   --name agentic-rag \
    #   agentic-rag
    ```
+
+   *Note: These commands use the database container from the setup. For a database configured in `config.yaml`, mount the file with `-v "$PWD/config.yaml:/app/config.yaml:ro"`. With port mapping, `localhost` is the app's own container, so set `ORACLE_DB_DSN` to an address it can reach.*
 
    *Note: The `--gpus all` flag requires the NVIDIA Container Toolkit. If you don't have a GPU, the application will run in CPU-only mode (slower), and you can omit this flag. The Dockerfile builds the React frontend in a Node stage and serves it from the FastAPI backend.*
 
@@ -459,19 +444,9 @@ For Kubernetes deployment, we provide a comprehensive set of manifests and scrip
    - `kubectl` configured
    - NVIDIA GPU nodes (recommended for best performance)
 
-2. **Deploy using the helper script**:
+2. **Deploy**, with a password for the database that runs next to the app:
    ```bash
-   cd k8s
-   
-   # Deploy to default namespace
-   ./deploy.sh
-   
-   # Or deploy with a specific Hugging Face token (if needed)
-   ./deploy.sh --hf-token "your-token"
-   ```
-
-3. **Manual Deployment**:
-   ```bash
+   kubectl create secret generic agentic-rag-oracle --from-literal=password='<password>'
    kubectl apply -f k8s/local-deployment/
    ```
 
@@ -612,7 +587,7 @@ The system consists of several key components:
 1. **PDF Processor**: we use `docling` to extract and chunk text from PDF documents
 2. **Web Processor**: we use `trafilatura` to extract and chunk text from websites
 3. **GitHub Repository Processor**: we use `gitingest` to extract and chunk text from repositories
-4. **Vector Store**: Manages document embeddings and similarity search using `Oracle AI Database` (default) or `ChromaDB` (fallback)
+4. **Vector Store**: Manages document embeddings and similarity search using `Oracle AI Database`
 5. **RAG Agent**: Retrieves context from the collection the caller selects and generates the response
    - Uses `gemma3:270m` via Ollama as the fallback local model for `/query` and the CLI; web UI settings default to `qwen3.5:9b` and A2A specialised agents read `SPECIALIZED_AGENT_MODEL` from `config.yaml` (default `qwen3.5:9b`)
 6. **FastAPI Server**: Provides REST API endpoints for document upload and querying
@@ -639,25 +614,18 @@ python -m src.local_rag_agent --query "Your question here" [options]
 | Argument | Description | Default |
 | --- | --- | --- |
 | `--query` | The query to process | *Required* |
-| `--embeddings` | Select embeddings backend (`oracle` or `chromadb`) | `oracle` |
 | `--model` | Model to use for inference | `gemma3:270m` |
 | `--collection` | Collection to query (PDF, Repository, Web, General) | None (searches PDF, Web and Repository) |
 | `--use-cot` | Enable Chain of Thought reasoning | `False` |
-| `--store-path` | Path to ChromaDB store (if using ChromaDB) | `embeddings` |
 | `--skip-analysis` | Skip query analysis step | `False` |
 | `--verbose` | Show full content of sources | `False` |
 | `--quiet` | Disable verbose logging | `False` |
 
 ### Examples
 
-Query using Oracle DB (default):
+Query the knowledge base:
 ```bash
 python -m src.local_rag_agent --query "How does vector search work?"
-```
-
-Force using ChromaDB:
-```bash
-python -m src.local_rag_agent --query "How does vector search work?" --embeddings chromadb
 ```
 
 Query with Chain of Thought reasoning:
@@ -718,7 +686,7 @@ Open WebUI provides a modern chat interface with:
 
 #### 4. Settings
 - **Model**: shows the active model, lists available Ollama models, sets the active model, tests a model and pulls a new one.
-- **Runtime**: reports vector store (Oracle AI Database 26ai or ChromaDB), Ollama availability, Agent Memory, LangGraph checkpoints, reasoning ensemble, event logging and file handler state.
+- **Runtime**: reports vector store, Ollama availability, Agent Memory, LangGraph checkpoints, reasoning ensemble, event logging and file handler state.
 
 #### 5. Performance Expectations
 - **Default Model**: `qwen3.5:9b` in web UI settings; the REST `/query` endpoint and CLI fall back to `gemma3:270m` when no model is supplied; A2A specialised agents read `SPECIALIZED_AGENT_MODEL` from `config.yaml`.

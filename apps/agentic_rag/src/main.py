@@ -15,16 +15,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .local_rag_agent import LocalRAGAgent
+from .OraDBVectorStore import OraDBVectorStore
 from .pdf_processor import PDFProcessor
-from .store import VectorStore
-
-
-# Try to import OraDBVectorStore
-try:
-    from .OraDBVectorStore import OraDBVectorStore
-    ORACLE_DB_AVAILABLE = True
-except ImportError:
-    ORACLE_DB_AVAILABLE = False
 
 # A2A Protocol imports
 from .a2a_models import A2ARequest, A2AResponse
@@ -113,18 +105,9 @@ except Exception as e:
     print(f"⚠️ PDFProcessor init failed (Oracle DB unavailable): {e}")
     pdf_processor = None
 
-# Initialize vector store (prefer Oracle DB if available)
-if ORACLE_DB_AVAILABLE:
-    try:
-        vector_store = OraDBVectorStore()
-        print("Using Oracle AI Database 26ai for vector storage")
-    except Exception as e:
-        print(f"Error initializing Oracle DB: {str(e)}")
-        print("Falling back to ChromaDB")
-        vector_store = VectorStore()
-else:
-    vector_store = VectorStore()
-    print("Using ChromaDB for vector storage (Oracle DB not available)")
+# Initialize vector store. Without a database the app stops here with the reason.
+vector_store = OraDBVectorStore()
+print("Using Oracle AI Database 26ai for vector storage")
 
 # Check for Ollama availability
 try:
@@ -706,10 +689,10 @@ async def get_sync_status():
 
 
 _COLLECTION_DEFS = (
-    ("pdf", "PDF", "PDFCOLLECTION", "pdf_collection"),
-    ("web", "Web", "WEBCOLLECTION", "web_collection"),
-    ("repository", "Repository", "REPOCOLLECTION", "repo_collection"),
-    ("general", "General", "GENERALCOLLECTION", "general_collection"),
+    ("pdf", "PDF", "PDFCOLLECTION"),
+    ("web", "Web", "WEBCOLLECTION"),
+    ("repository", "Repository", "REPOCOLLECTION"),
+    ("general", "General", "GENERALCOLLECTION"),
 )
 _REASONING_COLLECTIONS = {
     "PDF": "PDF",
@@ -723,28 +706,13 @@ _REASONING_COLLECTIONS = {
 }
 
 
-def _oracle_vector_store() -> bool:
-    return hasattr(vector_store, "connection")
-
-
-def _vector_store_label() -> str:
-    return "Oracle AI Database 26ai" if _oracle_vector_store() else "ChromaDB"
-
-
 def _collection_counts() -> dict:
     counts = {}
-    for key, _label, oracle_name, chroma_attr in _COLLECTION_DEFS:
-        count = 0
+    for key, _label, table in _COLLECTION_DEFS:
         try:
-            if hasattr(vector_store, "get_collection_count"):
-                count = int(vector_store.get_collection_count(oracle_name) or 0)
-            else:
-                collection = getattr(vector_store, chroma_attr, None)
-                if collection is not None:
-                    count = int(collection.count())
+            counts[key] = int(vector_store.get_collection_count(table) or 0)
         except Exception:
-            count = 0
-        counts[key] = count
+            counts[key] = 0
     return counts
 
 
@@ -789,12 +757,12 @@ async def list_collections():
     """Collection names and chunk counts for the UI library view."""
     counts = _collection_counts()
     return {
-        "vector_store": _vector_store_label(),
-        "oracle_active": _oracle_vector_store(),
+        "vector_store": "Oracle AI Database 26ai",
+        "oracle_active": True,
         "total_chunks": sum(counts.values()),
         "collections": [
             {"key": key, "name": label, "chunks": counts[key]}
-            for key, label, _oracle, _chroma in _COLLECTION_DEFS
+            for key, label, _table in _COLLECTION_DEFS
         ],
     }
 
@@ -813,8 +781,8 @@ async def system_status():
     return {
         "service": "Agentic RAG",
         "version": "1.0.0",
-        "vector_store": _vector_store_label(),
-        "oracle_active": _oracle_vector_store(),
+        "vector_store": "Oracle AI Database 26ai",
+        "oracle_active": True,
         "model": get_current_model(),
         "specialized_agent_model": _specialized_agent_model(),
         "ollama_available": bool(ollama_available),

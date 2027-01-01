@@ -4,8 +4,10 @@ import argparse
 from langchain_oracledb import OracleVS, OracleEmbeddings
 try:
     from src.db_utils import load_config, get_db_connection
+    from src.load_model import MODEL_NAME, ensure_model_loaded
 except ImportError:
     from db_utils import load_config, get_db_connection
+    from load_model import MODEL_NAME, ensure_model_loaded
 
 # --- MONKEYPATCH BEGIN ---
 # Fix for AttributeError: 'str' object has no attribute 'pop'
@@ -81,6 +83,8 @@ class OraDBVectorStore:
                  except Exception:
                      pass
             
+            if embed_params == {"provider": "database", "model": MODEL_NAME}:
+                ensure_model_loaded(self.connection)
             self.embeddings = OracleEmbeddings(conn=self.connection, params=embed_params)
 
         # Initialize Tables (Collections)

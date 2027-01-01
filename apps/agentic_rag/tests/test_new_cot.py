@@ -11,7 +11,7 @@ from rich.panel import Panel
 
 # from rag_agent import RAGAgent # Removed
 from src.local_rag_agent import LocalRAGAgent
-from src.store import VectorStore
+from src.OraDBVectorStore import OraDBVectorStore
 
 # Configure rich console
 console = Console()
@@ -55,7 +55,6 @@ def run_multi_agent_cot(agent, query: str, description: str):
 def main():
     parser = argparse.ArgumentParser(description="Test multi-agent Chain of Thought reasoning")
     parser.add_argument("--model", default='local', help="Model to use (default: local gemma3:270m)")
-    parser.add_argument("--store-path", default="embeddings", help="Path to the vector store")
     args = parser.parse_args()
 
     # Load environment variables and config
@@ -66,14 +65,7 @@ def main():
 
     try:
         # Initialize vector store
-        # Try Oracle first, then Chroma
-        try:
-            from src.OraDBVectorStore import OraDBVectorStore
-            store = OraDBVectorStore()
-            console.print("[green]Using Oracle DB Vector Store[/green]")
-        except ImportError:
-            store = VectorStore(persist_directory=args.store_path)
-            console.print("[yellow]Using ChromaDB Vector Store[/yellow]")
+        store = OraDBVectorStore()
 
         # Initialize appropriate agent
         # Always use LocalRAGAgent with gemma3:270m

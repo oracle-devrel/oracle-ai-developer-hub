@@ -242,7 +242,7 @@ def build_agent_memory(connection=None, config: Optional[Dict[str, Any]] = None,
         if connection is None:
             from .db_utils import get_db_connection, load_config
 
-            connection = owned_connection = get_db_connection(config or load_config())
+            connection = owned_connection = get_db_connection(load_config() if config is None else config)
         client = OracleAgentMemory(
             connection=connection,
             embedder=embedder or _make_embedder(connection),

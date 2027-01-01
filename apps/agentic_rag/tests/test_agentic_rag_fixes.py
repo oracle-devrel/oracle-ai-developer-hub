@@ -5,7 +5,7 @@ Covers: researcher findings reaching the Reasoner (classic CoT), the
 ``collection`` parameter of A2A ``agent.query`` and the LangGraph
 ``checkpoint_backend`` report.
 
-No Oracle DB, Ollama, ChromaDB or network: LLMs, vector stores and agents
+No Oracle DB, Ollama or network: LLMs, vector stores and agents
 are fakes, and heavy app modules are stubbed (see ``_isolated_src``).
 """
 import asyncio
@@ -142,9 +142,7 @@ def _fake_agents():
 def test_classic_cot_passes_research_findings_to_reasoner():
     pytest.importorskip("langchain_core")
     stubs = {
-        "src.store": _module("src.store", VectorStore=object),
-        # Make the optional Oracle store import fail like a missing dependency.
-        "src.OraDBVectorStore": None,
+        "src.OraDBVectorStore": _module("src.OraDBVectorStore", OraDBVectorStore=object),
     }
     with _isolated_src(stubs):
         from src.agents.agent_factory import create_agents
@@ -206,10 +204,10 @@ def test_post_query_returns_orchestration_fields(monkeypatch):
     stubs = {
         "dotenv": _module("dotenv", load_dotenv=lambda *a, **k: None),
         "src.pdf_processor": _module("src.pdf_processor", PDFProcessor=lambda: None),
-        "src.store": _module("src.store", VectorStore=lambda *a, **k: FakeStore()),
+        "src.OraDBVectorStore": _module("src.OraDBVectorStore",
+                                        OraDBVectorStore=lambda *a, **k: FakeStore()),
         "src.local_rag_agent": _module("src.local_rag_agent",
                                        LocalRAGAgent=FakeLocalRAGAgent),
-        "src.OraDBVectorStore": None,
         "src.OraDBEventLogger": None,
         "src.file_handler": None,
         "src.file_routes": None,

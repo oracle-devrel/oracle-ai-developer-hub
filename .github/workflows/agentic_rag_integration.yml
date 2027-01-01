@@ -1,10 +1,6 @@
 name: agentic_rag integration tests
 
-# Manual-only. Every run since this workflow was added failed with
-# ORA-43853 ("JSON type cannot be used in non-automatic segment space
-# management tablespace \"SYSTEM\"") because the suite connects as SYSTEM
-# against the container's SYSTEM tablespace. Restore the push/schedule
-# triggers once the suite runs against a schema with an ASSM tablespace.
+# Manual-only until a run passes on GitHub; then restore the push/schedule triggers.
 on:
   workflow_dispatch: {}
 
@@ -21,7 +17,6 @@ jobs:
       run:
         working-directory: apps/agentic_rag
     env:
-      ORACLE_DB_USERNAME: SYSTEM
       ORACLE_DB_PASSWORD: OraclePW1_
       ORACLE_DB_DSN: localhost:1521/FREEPDB1
       OLLAMA_HOST: http://127.0.0.1:11434
@@ -46,15 +41,8 @@ jobs:
           cache: 'pip'
           cache-dependency-path: apps/agentic_rag/requirements.txt
 
-      - name: Start Oracle Database Free container
-        run: |
-          docker run -d \
-            --name oracle-free \
-            -p 1521:1521 \
-            -e ORACLE_PWD=${ORACLE_DB_PASSWORD} \
-            -e ORACLE_CHARACTERSET=AL32UTF8 \
-            container-registry.oracle.com/database/free:latest
-          echo "Oracle container started. Waiting for DB to be ready..."
+      - name: Start Oracle AI Database Free
+        run: docker compose up -d --wait
 
       - name: Install Ollama
         run: |
@@ -95,38 +83,12 @@ jobs:
             "fastapi" \
             "uvicorn" \
             "python-multipart" \
-            pyyaml
+            pyyaml \
+            python-dotenv
 
       - name: Install Playwright Chromium
         run: |
           python -m playwright install --with-deps chromium
-
-      - name: Wait for Oracle DB to be ready
-        # Oracle DB Free takes ~90-150 seconds to finish startup. Poll the
-        # container's built-in status script.
-        run: |
-          for i in {1..60}; do
-            if docker exec oracle-free /opt/oracle/checkDBStatus.sh 2>/dev/null | grep -q "READY"; then
-              echo "Oracle DB is ready"
-              docker exec oracle-free /opt/oracle/checkDBStatus.sh || true
-              break
-            fi
-            echo "Waiting for Oracle DB... (${i}/60)"
-            sleep 5
-          done
-          # Final readiness probe: can we actually connect?
-          python -c "
-          import oracledb, os
-          c = oracledb.connect(
-              user=os.environ['ORACLE_DB_USERNAME'],
-              password=os.environ['ORACLE_DB_PASSWORD'],
-              dsn=os.environ['ORACLE_DB_DSN'],
-          )
-          cur = c.cursor()
-          cur.execute('SELECT 1 FROM DUAL')
-          assert cur.fetchone() == (1,)
-          print('Oracle DB connection verified')
-          "
 
       - name: Run integration tests
         # -m '' overrides the default 'not integration' from pyproject.toml,
@@ -139,9 +101,9 @@ jobs:
       - name: Dump Oracle container logs on failure
         if: failure()
         run: |
-          docker logs --tail 200 oracle-free || true
+          docker compose logs --tail 200 || true
           cat /tmp/ollama.log 2>/dev/null | tail -100 || true
 
       - name: Stop Oracle container
         if: always()
-        run: docker stop oracle-free || true
+        run: docker compose down -v || true

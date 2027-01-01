@@ -6,45 +6,18 @@ import sys
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 import sys
 import time
-from pathlib import Path
 
-import yaml
+from src.db_utils import NO_PASSWORD, load_config
 from src.OraDBVectorStore import OraDBVectorStore
 
 
 def check_credentials():
-    """Check if Oracle DB credentials are configured in config.yaml"""
-    try:
-        config_path = Path("config.yaml")
-        if not config_path.exists():
-            print("✗ config.yaml not found.")
-            return False
-
-        with open(config_path) as f:
-            config = yaml.safe_load(f)
-
-        if not config:
-            print("✗ config.yaml is empty or invalid YAML.")
-            return False
-
-        # Check for Oracle DB credentials
-        if not config.get("ORACLE_DB_USERNAME"):
-            print("✗ ORACLE_DB_USERNAME not found in config.yaml")
-            return False
-
-        if not config.get("ORACLE_DB_PASSWORD"):
-            print("✗ ORACLE_DB_PASSWORD not found in config.yaml")
-            return False
-
-        if not config.get("ORACLE_DB_DSN"):
-            print("✗ ORACLE_DB_DSN not found in config.yaml")
-            return False
-
-        print("✓ Oracle DB credentials found in config.yaml")
-        return True
-    except Exception as e:
-        print(f"✗ Error checking credentials: {str(e)}")
+    """Check if a database password is configured"""
+    if not load_config().get("ORACLE_DB_PASSWORD"):
+        print(f"✗ {NO_PASSWORD}")
         return False
+    print("✓ Oracle DB password found")
+    return True
 
 def check_connection():
     """Test connection to Oracle DB"""

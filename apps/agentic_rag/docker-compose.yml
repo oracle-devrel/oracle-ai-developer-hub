@@ -1,0 +1,29 @@
+# Oracle AI Database Free for the app, in gvenzl's container image.
+#
+#   echo 'ORACLE_DB_PASSWORD=<password>' > .env
+#   docker compose up -d --wait
+#
+# The app reads the same .env and connects as agentic_rag to localhost:1521/FREEPDB1.
+# If port 1521 is taken, add ORACLE_DB_PORT=1522 and ORACLE_DB_DSN=localhost:1522/FREEPDB1 to .env.
+# Remove the container and its data with `docker compose down -v`.
+
+services:
+  oracle:
+    image: gvenzl/oracle-free:23.26.4
+    environment:
+      ORACLE_PASSWORD: ${ORACLE_DB_PASSWORD:?Set ORACLE_DB_PASSWORD in .env}
+      APP_USER: agentic_rag
+      APP_USER_PASSWORD: ${ORACLE_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:${ORACLE_DB_PORT:-1521}:1521"
+    volumes:
+      - oracle-data:/opt/oracle/oradata
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+volumes:
+  oracle-data:

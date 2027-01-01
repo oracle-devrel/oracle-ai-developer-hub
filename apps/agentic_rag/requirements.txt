@@ -1,7 +1,6 @@
 docling
 langchain-openai
 langchain-oracledb
-chromadb
 python-dotenv
 openai
 pydantic

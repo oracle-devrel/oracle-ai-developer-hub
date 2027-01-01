@@ -133,7 +133,7 @@ def _create_oracle_pool(config: Optional[Dict[str, Any]] = None):
     password = config.get("ORACLE_DB_PASSWORD", "")
     dsn = config.get("ORACLE_DB_DSN", "")
     if not password or not dsn:
-        raise ValueError("Oracle DB credentials not found in config.yaml.")
+        raise ValueError("No database password or DSN is set.")
 
     pool_min = int(config.get("ORACLE_DB_POOL_MIN", os.getenv("ORACLE_DB_POOL_MIN", 1)))
     pool_max = int(config.get("ORACLE_DB_POOL_MAX", os.getenv("ORACLE_DB_POOL_MAX", 8)))

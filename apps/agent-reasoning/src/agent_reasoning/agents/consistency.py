@@ -5,6 +5,11 @@ from agent_reasoning.agents.base import BaseAgent
 from agent_reasoning.visualization.models import StreamEvent, TaskStatus, VotingSample
 
 
+def _vote_key(answer):
+    """Formatting-insensitive form of an answer: "**42.**", "$42" and "42" are one vote."""
+    return re.sub(r"[*_`$,]", "", answer).strip(" .:;").casefold()
+
+
 class ConsistencyAgent(BaseAgent):
     def __init__(self, model="gemma3:270m", samples=5, **kwargs):
         super().__init__(model, **kwargs)
@@ -74,13 +79,17 @@ class ConsistencyAgent(BaseAgent):
         if not answers:
             yield StreamEvent(event_type="final", data="No answers generated (budget exceeded)")
             return
-        counter = Counter(answers)
-        best_answer, count = counter.most_common(1)[0]
+        # A sample without a parsable answer abstains unless none of them has one.
+        counter = Counter(_vote_key(a) for a in answers if a != "Unknown") or Counter(
+            _vote_key(a) for a in answers
+        )
+        best_key, count = counter.most_common(1)[0]
+        best_answer = next(a for a in answers if _vote_key(a) == best_key)
 
         # Mark winners
         for sample in samples:
-            sample.votes = counter[sample.answer]
-            sample.is_winner = sample.answer == best_answer
+            sample.votes = counter[_vote_key(sample.answer)]
+            sample.is_winner = _vote_key(sample.answer) == best_key
             yield StreamEvent(event_type="sample", data=sample, is_update=True)
 
         yield StreamEvent(event_type="voting_complete", data=True)

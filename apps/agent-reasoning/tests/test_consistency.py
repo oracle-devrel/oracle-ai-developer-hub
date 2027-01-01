@@ -89,6 +89,23 @@ def test_consistency_split_vote():
     assert final_events[0].data == "Paris"
 
 
+@pytest.mark.parametrize(
+    "replies, expected",
+    [
+        (["Final Answer: Oslo", "Final Answer: 42", "Final Answer: **42.**"], "42"),
+        (["no answer line", "still none", "Final Answer: 42"], "42"),
+    ],
+)
+def test_consistency_votes_ignore_formatting_and_missing_answers(replies, expected):
+    """Formatting must not split a majority, and a sample without an answer must not win."""
+    agent = _make_agent(samples=3)
+    agent.client.generate = MagicMock(side_effect=[iter([reply]) for reply in replies])
+
+    events = list(agent.stream_structured("What is 6 x 7?"))
+
+    assert [e.data for e in events if e.event_type == "final"] == [expected]
+
+
 def test_consistency_stream_yields_text():
     """ConsistencyAgent.stream() should yield text strings."""
     agent = _make_agent(samples=3)

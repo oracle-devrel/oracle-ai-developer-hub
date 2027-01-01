@@ -21,9 +21,9 @@ These notebooks run the apps in this repository, so clone it first. If you have 
 | Question | Walkthrough | What to check |
 | --- | --- | --- |
 | Does an agent really remember, or does it only sound like it? | [Agentic RAG](./agentic_rag_walkthrough.ipynb) | Two users ask what was changed last week. Only one of them has told the agent. |
-| Can an MCP client remember users without write access to the source? | [Your AI Agent Wants Your Data, Part 3](./your_ai_agent_wants_your_data_part3.ipynb) | Try a `DELETE` with every login the agent has, then ask one question as three people. |
-| When is step-by-step reasoning worth its cost? | [Agent Reasoning](./agent_reasoning_oracle_memory.ipynb) | An agent learns it from practice and sits an exam against two fixed strategies. |
-| Can a Python agent and a Go assistant share one memory? | [PicoOraClaw](./picooraclaw_walkthrough.ipynb) | Each finds what the other stored, searching with different words. |
+| Can an MCP client remember users without write access to the source? | [Your AI Agent Wants Your Data, Part 3](./your_ai_agent_wants_your_data_part3.ipynb) | Try a `DELETE` with both of the agent's logins, ask one question as three people, then stop a false memory from leaking data. |
+| When is step-by-step reasoning worth its cost? | [Agent Reasoning](./agent_reasoning_oracle_memory.ipynb) | An agent learns it from practice, then sits an exam against four fixed strategies and a simple rule. |
+| Can a Python agent and a Go assistant share one memory? | [PicoOraClaw](./picooraclaw_walkthrough.ipynb) | Each answers from what the other stored. Deleting the shared row clears it for both, but not the copies. |
 
 ## Notebooks
 
